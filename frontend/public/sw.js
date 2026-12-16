@@ -1,4 +1,4 @@
-const CACHE_NAME = "geodrain-v20261216173108";
+const CACHE_NAME = "geodrain-v20261216173819";
 const SHELL_URLS = ["/", "/manifest.json", "/icon.svg"];
 
 self.addEventListener("install", (event) => {

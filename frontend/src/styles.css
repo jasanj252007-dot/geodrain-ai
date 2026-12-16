@@ -1744,3 +1744,82 @@ html, body, #root {
     bottom: 70px !important;
   }
 }
+/* === FINAL CENTER-BOX & ALL-DEVICE POLISH === */
+/* Remove square white border box & click focus outline around center map pins */
+.leaflet-div-icon {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.leaflet-marker-icon:focus,
+.leaflet-marker-shadow:focus,
+.leaflet-container:focus,
+.leaflet-interactive:focus,
+.leaflet-popup-close-button:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* Laptop & Scaled Screen Protection (769px and above) */
+@media (min-width: 769px) {
+  .commuter-place-card {
+    right: 14px !important;
+    bottom: 14px !important;
+    width: min(340px, calc(100vw - 380px)) !important;
+    max-width: 340px !important;
+    max-height: 60dvh !important;
+    overflow-y: auto !important;
+  }
+
+  .map-toolbar,
+  .telemetry-strip {
+    max-width: calc(100% - 24px) !important;
+  }
+}
+
+/* Mobile Phone Clean Layout (768px and below) */
+@media (max-width: 768px) {
+  .map-toolbar {
+    top: 8px !important;
+    left: 8px !important;
+    right: 8px !important;
+    max-width: calc(100% - 16px) !important;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scrollbar-width: none;
+    z-index: 910 !important;
+  }
+
+  .map-toolbar > :first-child {
+    display: none !important;
+  }
+
+  .telemetry-strip {
+    top: 48px !important;
+    left: 8px !important;
+    right: 8px !important;
+    max-width: calc(100% - 16px) !important;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scrollbar-width: none;
+    z-index: 905 !important;
+  }
+
+  .map-toolbar::-webkit-scrollbar,
+  .telemetry-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .commuter-place-card {
+    left: 8px !important;
+    right: 8px !important;
+    bottom: 68px !important;
+    width: auto !important;
+    max-width: calc(100vw - 16px) !important;
+    max-height: 52dvh !important;
+    z-index: 1010 !important;
+  }
+}
