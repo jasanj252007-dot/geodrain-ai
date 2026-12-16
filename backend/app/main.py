@@ -124,6 +124,168 @@ def safe_route(
     return find_safe_routes(start_lat, start_lng, end_lat, end_lng, rainfall_mm)
 
 
+@app.post("/api/planner/simulate")
+def planner_simulate(payload: dict[str, object]) -> dict[str, object]:
+    location_name = payload.get("location_name")
+    if not isinstance(location_name, str) or not location_name.strip():
+        raise HTTPException(status_code=422, detail="A location name is required.")
+
+    numeric_fields = (
+        "lat", "lng", "rainfall_mm", "drain_upgrade_pct",
+        "permeable_pavement_pct", "green_canopy_boost_pct",
+    )
+    values = {}
+    for field in numeric_fields:
+        value = payload.get(field)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise HTTPException(status_code=422, detail=f"{field} must be a finite number.")
+        values[field] = float(value)
+
+    if not 8 <= values["lat"] <= 14 or not 76 <= values["lng"] <= 81.5:
+        raise HTTPException(status_code=422, detail="Coordinates must be within Tamil Nadu.")
+    if not 0 <= values["rainfall_mm"] <= 200:
+        raise HTTPException(status_code=422, detail="Rainfall must be between 0 and 200 mm.")
+    for field in numeric_fields[3:]:
+        if not 0 <= values[field] <= 100:
+            raise HTTPException(status_code=422, detail=f"{field} must be between 0 and 100.")
+
+    baseline = apply_report_risk_boost(
+        scan_flood_zones(
+            values["lat"],
+            values["lng"],
+            values["rainfall_mm"],
+            location_name.strip(),
+        )
+    )
+    drain = values["drain_upgrade_pct"] / 100
+    permeable = values["permeable_pavement_pct"] / 100
+    canopy = values["green_canopy_boost_pct"] / 100
+    simulated_zones = []
+
+    for zone in baseline["zones"]:
+        baseline_score = zone["flood_risk_score"]
+        baseline_level = zone["risk_level"]
+        baseline_depth = zone["estimated_water_depth_cm"]
+        baseline_heat = zone["heat_island_score"]
+        capacity_after = round(zone["drain_capacity_mm"] * (1 + drain * 0.75), 1)
+        runoff_factor = max(0.25, 1 - permeable * 0.4 - canopy * 0.22)
+        depth_after = round(
+            baseline_depth
+            * runoff_factor
+            * max(0.25, 1 - drain * 0.52)
+            * max(0.5, 1 - canopy * 0.2),
+            1,
+        )
+        risk_reduction = (
+            baseline_score * (drain * 0.24 + permeable * 0.2 + canopy * 0.12)
+            + values["rainfall_mm"] * (permeable * 0.05 + canopy * 0.03)
+        )
+        simulated_score = round(max(0, baseline_score - risk_reduction))
+        simulated_level = "HIGH" if simulated_score >= 70 else "MEDIUM" if simulated_score >= 40 else "LOW"
+        heat_after = round(max(0, baseline_heat - canopy * 42))
+        simulated = {
+            "flood_risk_score": simulated_score,
+            "risk_level": simulated_level,
+            "estimated_water_depth_cm": depth_after,
+            "heat_island_score": heat_after,
+        }
+        simulated_zones.append(
+            {
+                **zone,
+                **simulated,
+                "drain_capacity_after_mm": capacity_after,
+                "runoff_coefficient_after": round(runoff_factor, 2),
+                "baseline_risk": {
+                    "flood_risk_score": baseline_score,
+                    "risk_level": baseline_level,
+                    "estimated_water_depth_cm": baseline_depth,
+                    "heat_island_score": baseline_heat,
+                },
+                "simulated_risk": simulated,
+            }
+        )
+
+    baseline_zones = baseline["zones"]
+    baseline_average = round(
+        math.fsum(zone["flood_risk_score"] for zone in baseline_zones) / len(baseline_zones), 1
+    ) if baseline_zones else 0
+    simulated_average = round(
+        math.fsum(zone["flood_risk_score"] for zone in simulated_zones) / len(simulated_zones), 1
+    ) if simulated_zones else 0
+    baseline_heat_average = round(
+        math.fsum(zone["heat_island_score"] for zone in baseline_zones) / len(baseline_zones), 1
+    ) if baseline_zones else 0
+    simulated_heat_average = round(
+        math.fsum(zone["heat_island_score"] for zone in simulated_zones) / len(simulated_zones), 1
+    ) if simulated_zones else 0
+    baseline_high_count = sum(zone["risk_level"] == "HIGH" for zone in baseline_zones)
+    simulated_high_count = sum(zone["risk_level"] == "HIGH" for zone in simulated_zones)
+    rescued_count = sum(
+        before["risk_level"] == "HIGH" and after["risk_level"] != "HIGH"
+        for before, after in zip(baseline_zones, simulated_zones)
+    )
+    cooling = round(-1.8 * canopy, 1)
+
+    recommendations = []
+    for zone in simulated_zones:
+        risk_reduction = zone["baseline_risk"]["flood_risk_score"] - zone["simulated_risk"]["flood_risk_score"]
+        depth_reduction = round(
+            zone["baseline_risk"]["estimated_water_depth_cm"]
+            - zone["simulated_risk"]["estimated_water_depth_cm"],
+            1,
+        )
+        actions = []
+        if drain > 0:
+            actions.append(f"upgrade storm-drain capacity by {values['drain_upgrade_pct']:.0f}%")
+        if permeable > 0:
+            actions.append(f"add {values['permeable_pavement_pct']:.0f}% permeable paving and recharge")
+        if canopy > 0:
+            actions.append(f"increase tree canopy by {values['green_canopy_boost_pct']:.0f}%")
+        if not actions:
+            actions.append("prioritize drain inspection and maintenance")
+        recommendations.append(
+            {
+                "zone_name": zone["name"],
+                "flood_risk_reduction": risk_reduction,
+                "water_depth_reduction_cm": depth_reduction,
+                "priority_score": round(risk_reduction + depth_reduction * 2, 1),
+                "recommendation": f"{zone['name']}: " + "; ".join(actions) + ".",
+            }
+        )
+    recommendations.sort(key=lambda item: (-item["priority_score"], item["zone_name"]))
+    recommendations = [
+        {"priority_rank": index + 1, **recommendation}
+        for index, recommendation in enumerate(recommendations[:3])
+    ]
+
+    return {
+        "location_name": location_name.strip(),
+        "rainfall_mm": values["rainfall_mm"],
+        "interventions": {
+            "drain_upgrade_pct": values["drain_upgrade_pct"],
+            "permeable_pavement_pct": values["permeable_pavement_pct"],
+            "green_canopy_boost_pct": values["green_canopy_boost_pct"],
+        },
+        "baseline_summary": {
+            "avg_flood_risk": baseline_average,
+            "high_risk_zone_count": baseline_high_count,
+            "avg_heat_island_score": baseline_heat_average,
+        },
+        "simulated_summary": {
+            "avg_flood_risk": simulated_average,
+            "high_risk_zone_count": simulated_high_count,
+            "zones_rescued_from_high": rescued_count,
+            "avg_heat_island_score": simulated_heat_average,
+            "estimated_cooling_c": cooling,
+            "flood_risk_reduction_pct": round(
+                (baseline_average - simulated_average) / baseline_average * 100, 1
+            ) if baseline_average else 0,
+        },
+        "zones": simulated_zones,
+        "recommendations": recommendations,
+    }
+
+
 @app.post("/api/reports/submit")
 def submit_drain_report(payload: dict[str, object]) -> dict[str, object]:
     location_name = payload.get("location_name")

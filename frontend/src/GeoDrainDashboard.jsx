@@ -23,6 +23,7 @@ import {
   Compass,
   Crosshair,
   Droplets,
+  Download,
   FileImage,
   ImagePlus,
   LoaderCircle,
@@ -30,7 +31,9 @@ import {
   MapPin,
   MapPinned,
   Navigation,
+  Presentation,
   Route,
+  RotateCcw,
   Search,
   Send,
   ShieldCheck,
@@ -232,6 +235,16 @@ function DrainReportMarkers({ reports }) {
 
 function formatWeatherValue(value, unit, decimals = 0) {
   return Number.isFinite(value) ? `${Number(value).toFixed(decimals)}${unit}` : "—";
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]);
 }
 
 function LocationSearch({ id, value, onSelect, placeholder, label }) {
@@ -463,6 +476,15 @@ function App() {
   const [reportRevision, setReportRevision] = useState(0);
   const [reportBusyId, setReportBusyId] = useState("");
   const [crewSelections, setCrewSelections] = useState({});
+  const [plannerInputs, setPlannerInputs] = useState({
+    drain_upgrade_pct: 0,
+    permeable_pavement_pct: 0,
+    green_canopy_boost_pct: 0,
+  });
+  const [plannerData, setPlannerData] = useState(null);
+  const [plannerStatus, setPlannerStatus] = useState("idle");
+  const [plannerError, setPlannerError] = useState("");
+  const [demoStep, setDemoStep] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -560,6 +582,45 @@ function App() {
       controller.abort();
     };
   }, [activeTool, routeStart, routeEnd, rainfall]);
+
+  useEffect(() => {
+    if (activeTool !== "planner") return undefined;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => {
+      setPlannerStatus("loading");
+      setPlannerError("");
+      fetch(`${API_URL}/api/planner/simulate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          lat: selectedLocation.lat,
+          lng: selectedLocation.lng,
+          location_name: selectedLocation.name,
+          rainfall_mm: rainfall,
+          ...plannerInputs,
+        }),
+      })
+        .then((response) => {
+          if (!response.ok) throw new Error("Planner simulation failed");
+          return response.json();
+        })
+        .then((data) => {
+          setPlannerData(data);
+          setPlannerStatus("ready");
+        })
+        .catch((error) => {
+          if (error.name !== "AbortError") {
+            setPlannerStatus("offline");
+            setPlannerError("Planner simulation is currently unavailable.");
+          }
+        });
+    }, 140);
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [activeTool, selectedLocation.lat, selectedLocation.lng, selectedLocation.name, rainfall, plannerInputs]);
 
   useEffect(() => {
     refreshReports();
@@ -713,6 +774,86 @@ function App() {
     updateDrainReport(report, { assigned_crew: assignedCrew });
   }
 
+  function applySmartPlan() {
+    setPlannerInputs({
+      drain_upgrade_pct: 60,
+      permeable_pavement_pct: 40,
+      green_canopy_boost_pct: 35,
+    });
+  }
+
+  function resetPlanner() {
+    setPlannerInputs({
+      drain_upgrade_pct: 0,
+      permeable_pavement_pct: 0,
+      green_canopy_boost_pct: 0,
+    });
+  }
+
+  function startPitchDemo() {
+    setDemoStep(1);
+    setSelectedLocation(DEFAULT_LOCATION);
+    setReportLocation(DEFAULT_LOCATION);
+    setRainfall(150);
+    setActiveTool("flood");
+    setReportTab("citizen");
+    setScanEnabled(false);
+    setPickMode(null);
+  }
+
+  function advancePitchDemo() {
+    if (demoStep === 1) {
+      setRouteStart(DEFAULT_LOCATION);
+      setRouteEnd(QUICK_LOCATIONS[1]);
+      setActiveTool("route");
+      setDemoStep(2);
+    } else if (demoStep === 2) {
+      setActiveTool("report");
+      setReportTab("worker");
+      if (reports[0]) setReportResult(reports[0]);
+      setReportPhoto(createSampleDrainPhoto());
+      setReportPhotoName("Avadi sample clogged drain");
+      refreshReports();
+      setDemoStep(3);
+    } else if (demoStep === 3) {
+      setPlannerInputs({
+        drain_upgrade_pct: 75,
+        permeable_pavement_pct: 50,
+        green_canopy_boost_pct: 70,
+      });
+      setActiveTool("planner");
+      setDemoStep(4);
+    } else {
+      setDemoStep(0);
+    }
+  }
+
+  function downloadActionReport() {
+    const reportZones = activeTool === "planner" && plannerData ? plannerData.zones : zones;
+    const highRiskZones = reportZones.filter((zone) => zone.risk_level === "HIGH");
+    const recommendations = plannerData?.recommendations || [];
+    const activeTickets = reports.filter((report) => report.status !== "CLEARED");
+    const zoneRows = highRiskZones.length
+      ? highRiskZones.map((zone) => `<tr><td>${escapeHtml(zone.name)}</td><td>${escapeHtml(zone.risk_level)}</td><td>${escapeHtml(zone.flood_risk_score)}%</td><td>${escapeHtml(zone.estimated_water_depth_cm)} cm</td></tr>`).join("")
+      : '<tr><td colspan="4">No high-risk zones in the current result.</td></tr>';
+    const recommendationRows = recommendations.length
+      ? recommendations.map((item) => `<li>${escapeHtml(item.recommendation)}</li>`).join("")
+      : "<li>Open City Planner Mode to calculate priority interventions.</li>";
+    const ticketRows = activeTickets.length
+      ? activeTickets.map((report) => `<tr><td>${escapeHtml(report.ticket_code)}</td><td>${escapeHtml(report.location_name)}</td><td>${escapeHtml(report.status.replaceAll("_", " "))}</td><td>${escapeHtml(report.assigned_crew || "Unassigned")}</td></tr>`).join("")
+      : '<tr><td colspan="4">No active drain tickets.</td></tr>';
+    const reportHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GeoDrain AI Municipal Action Report</title><style>body{max-width:980px;margin:40px auto;padding:0 24px;color:#21362e;font:15px/1.55 Arial,sans-serif}header{border-bottom:3px solid #227b58;padding-bottom:18px}h1{margin:0;color:#145d40;font-size:28px}h2{margin:30px 0 10px;font-size:17px}p,small{color:#65756d}table{width:100%;border-collapse:collapse}th,td{padding:9px;border-bottom:1px solid #dfe7e1;text-align:left}th{background:#edf5ef;color:#28563f}button{margin-top:24px;padding:10px 16px;border:0;border-radius:4px;color:#fff;background:#1b7659;cursor:pointer}@media print{body{margin:0}button{display:none}}</style></head><body><header><h1>GeoDrain AI · Municipal Action Report</h1><p>${escapeHtml(selectedLocation.name)} · ${escapeHtml(selectedLocation.district || "Tamil Nadu")}, Tamil Nadu</p><small>Generated ${escapeHtml(new Date().toLocaleString())} · Rainfall scenario ${escapeHtml(rainfall)} mm</small></header><h2>High-Risk Zones</h2><table><thead><tr><th>Zone</th><th>Risk</th><th>Score</th><th>Estimated water depth</th></tr></thead><tbody>${zoneRows}</tbody></table><h2>Priority Recommendations</h2><ol>${recommendationRows}</ol><h2>Active Drain Tickets</h2><table><thead><tr><th>Ticket</th><th>Location</th><th>Status</th><th>Assigned crew</th></tr></thead><tbody>${ticketRows}</tbody></table><button onclick="window.print()">Print report</button></body></html>`;
+    const blob = new Blob([reportHtml], { type: "text/html;charset=utf-8" });
+    const downloadUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = downloadUrl;
+    link.download = `geodrain-action-report-${selectedLocation.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.html`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+  }
+
   const zones = prediction?.zones || [];
   const summary = prediction?.summary;
   const safeGround = prediction?.nearest_safe_high_ground;
@@ -725,6 +866,9 @@ function App() {
     ? 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'
     : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
   const routeCoordinates = routeData?.safe_route?.coordinates || [];
+  const activeMapZones = activeTool === "planner" ? plannerData?.zones || [] : zones;
+  const plannerBaseline = plannerData?.baseline_summary;
+  const plannerSimulated = plannerData?.simulated_summary;
 
   return (
     <div className="app-shell antialiased">
@@ -736,6 +880,10 @@ function App() {
             <span className="brand-subtitle">Urban Waterlogging &amp; Micro-Climate Resilience</span>
           </span>
         </a>
+        <div className="topbar-actions">
+          <button className="pitch-demo-button" type="button" onClick={startPitchDemo}><Presentation size={15} />VISAI Pitch Demo</button>
+          <button className="download-report-button" type="button" onClick={downloadActionReport}><Download size={15} /><span>Download Action Report</span></button>
+        </div>
         <div className={`connection-status status-${backendStatus}`} role="status" aria-live="polite">
           <span className="status-dot" />
           {backendStatus === "connected" && <Check size={14} />}
@@ -796,7 +944,7 @@ function App() {
           <div className="tool-list">
             {tools.map(({ id, number, label, description, icon: Icon }) => {
               const active = activeTool === id;
-              if (id === "flood" || id === "route" || id === "report") {
+              if (id === "flood" || id === "route" || id === "report" || id === "planner") {
                 return (
                   <button
                     className={`tool-item tool-button ${active ? "tool-active" : ""}`}
@@ -884,7 +1032,7 @@ function App() {
                 ) : <p className="route-empty-state">{routeStatus === "offline" ? "Routes are currently unavailable." : "Choose a start and destination to compare routes."}</p>}
               </div>
             </section>
-          ) : (
+          ) : activeTool === "report" ? (
             <section className="report-panel" id="report-panel" aria-label="Citizen drain report and worker tracker">
               <div className="report-panel-heading">
                 <span className="simulator-heading-icon"><ClipboardList size={16} /></span>
@@ -980,6 +1128,54 @@ function App() {
                 </section>
               )}
             </section>
+          ) : (
+            <section className="planner-panel" id="planner-panel" aria-label="City planner what-if simulator">
+              <div className="report-panel-heading">
+                <span className="simulator-heading-icon"><Building2 size={16} /></span>
+                <div><h2>City Planner · What-if</h2><p>Model local resilience improvements</p></div>
+              </div>
+              <label className="planner-control" htmlFor="drain-upgrade-slider">
+                <span><strong>Storm Drain Desilting &amp; Capacity Upgrade</strong><small>Increase effective drainage capacity</small></span>
+                <b>{plannerInputs.drain_upgrade_pct}%</b>
+                <input id="drain-upgrade-slider" type="range" min="0" max="100" value={plannerInputs.drain_upgrade_pct} onChange={(event) => setPlannerInputs((current) => ({ ...current, drain_upgrade_pct: Number(event.target.value) }))} />
+              </label>
+              <label className="planner-control" htmlFor="permeable-pavement-slider">
+                <span><strong>Permeable Pavements &amp; Recharge Wells</strong><small>Reduce surface runoff and improve recharge</small></span>
+                <b>{plannerInputs.permeable_pavement_pct}%</b>
+                <input id="permeable-pavement-slider" type="range" min="0" max="100" value={plannerInputs.permeable_pavement_pct} onChange={(event) => setPlannerInputs((current) => ({ ...current, permeable_pavement_pct: Number(event.target.value) }))} />
+              </label>
+              <label className="planner-control" htmlFor="green-canopy-slider">
+                <span><strong>Urban Tree Canopy / Green Cover Boost</strong><small>Increase absorption and reduce heat-island effect</small></span>
+                <b>{plannerInputs.green_canopy_boost_pct}%</b>
+                <input id="green-canopy-slider" type="range" min="0" max="100" value={plannerInputs.green_canopy_boost_pct} onChange={(event) => setPlannerInputs((current) => ({ ...current, green_canopy_boost_pct: Number(event.target.value) }))} />
+              </label>
+              <div className="planner-actions">
+                <button className="smart-plan-button" type="button" onClick={applySmartPlan}><ShieldCheck size={14} />Apply Smart Resilience Plan</button>
+                <button className="planner-reset-button" type="button" onClick={resetPlanner}><RotateCcw size={14} />Reset</button>
+              </div>
+              {plannerError && <p className="report-error" role="alert">{plannerError}</p>}
+              <div className="planner-impact-card" aria-live="polite">
+                <div className="planner-impact-heading"><strong>Before vs. After Impact</strong>{plannerStatus === "loading" && <LoaderCircle size={13} className="loading-icon" />}</div>
+                {plannerBaseline && plannerSimulated ? (
+                  <>
+                    <div className="planner-before-after">
+                      <div className="planner-before"><span>BASELINE</span><strong>{plannerBaseline.avg_flood_risk}%</strong><small>average flood risk</small></div>
+                      <span className="planner-impact-arrow">→</span>
+                      <div className="planner-after"><span>WITH PLAN</span><strong>{plannerSimulated.avg_flood_risk}%</strong><small>average flood risk</small></div>
+                    </div>
+                    <div className="planner-impact-metrics">
+                      <div><strong>{plannerSimulated.flood_risk_reduction_pct}%</strong><span>Flood risk reduction</span></div>
+                      <div><strong>{plannerSimulated.zones_rescued_from_high}</strong><span>High-risk zones rescued</span></div>
+                      <div><strong>{Math.abs(plannerSimulated.estimated_cooling_c).toFixed(1)}°C</strong><span>Estimated urban cooling</span></div>
+                    </div>
+                    <div className="planner-priority-list">
+                      <strong>Top priority streets to upgrade</strong>
+                      {plannerData.recommendations.length ? plannerData.recommendations.map((item) => <div key={item.zone_name}><span>{String(item.priority_rank).padStart(2, "0")}</span><p>{item.recommendation}</p></div>) : <p>No priority recommendations available.</p>}
+                    </div>
+                  </>
+                ) : <p className="route-empty-state">{plannerStatus === "loading" ? "Calculating intervention impact…" : "Planner results are currently unavailable."}</p>}
+              </div>
+            </section>
           )}
 
           <div className="sidebar-spacer" />
@@ -1000,7 +1196,7 @@ function App() {
               onPick={handleMapPick}
               routeCoordinates={activeTool === "route" ? routeCoordinates : []}
             />
-            {activeTool === "flood" && <RiskZones zones={zones} />}
+            {(activeTool === "flood" || activeTool === "planner") && <RiskZones zones={activeMapZones} />}
             {activeTool === "flood" && highRiskDetected && safeGround && (
               <Marker position={[safeGround.lat, safeGround.lng]} icon={safeGroundIcon} title="Nearest high-ground safe zone">
                 <Popup><div className="safe-popup"><ShieldCheck size={17} /><span><strong>Nearest High-Ground Safe Zone</strong><small>{safeGround.name} · {safeGround.elevation_m} m elevation</small></span></div></Popup>
@@ -1023,7 +1219,7 @@ function App() {
           <div className="map-toolbar">
             <div className="map-heading">
               <span className="map-heading-icon"><MapPin size={16} /></span>
-              <span><strong>{activeTool === "route" ? "Safe route view" : selectedLocation.name}</strong><small>{selectedLocation.lat.toFixed(4)}° N&nbsp; · &nbsp;{selectedLocation.lng.toFixed(4)}° E</small></span>
+              <span><strong>{activeTool === "route" ? "Safe route view" : activeTool === "planner" ? `${selectedLocation.name} · plan view` : selectedLocation.name}</strong><small>{selectedLocation.lat.toFixed(4)}° N&nbsp; · &nbsp;{selectedLocation.lng.toFixed(4)}° E</small></span>
             </div>
             <div className="layer-switcher" role="group" aria-label="Map layer">
               <Layers3 size={16} aria-hidden="true" />
@@ -1034,9 +1230,9 @@ function App() {
           </div>
           <div className={`map-attribution-note ${scanEnabled || pickMode ? "map-instruction" : ""}`}>
             <span className="map-live-dot" />
-            {pickMode ? `Click the map to set ${pickMode === "start" ? "start" : pickMode === "destination" ? "destination" : "report location"}` : scanEnabled ? "Click inside Tamil Nadu to scan this area" : activeTool === "route" ? "Flood-aware route comparison" : activeTool === "report" ? `${reports.length} drain tickets · hazard pins on map` : prediction ? `${rainfall} mm · ${zones.length} ${prediction.source === "Avadi reference zones" ? "Avadi zones" : "local road sectors"}` : "Loading flood scan"}
+            {pickMode ? `Click the map to set ${pickMode === "start" ? "start" : pickMode === "destination" ? "destination" : "report location"}` : scanEnabled ? "Click inside Tamil Nadu to scan this area" : activeTool === "route" ? "Flood-aware route comparison" : activeTool === "report" ? `${reports.length} drain tickets · hazard pins on map` : activeTool === "planner" ? `${rainfall} mm · baseline vs. intervention map` : prediction ? `${rainfall} mm · ${zones.length} ${prediction.source === "Avadi reference zones" ? "Avadi zones" : "local road sectors"}` : "Loading flood scan"}
           </div>
-          {activeTool === "flood" ? (
+          {activeTool === "flood" || activeTool === "planner" ? (
             <div className="risk-legend" aria-label="Flood risk legend"><strong>Flood risk</strong><span><i className="legend-high" />High</span><span><i className="legend-medium" />Medium</span><span><i className="legend-low" />Low</span></div>
           ) : activeTool === "route" ? (
             <div className="route-map-legend"><span><i className="normal-route-key" />Normal route</span><span><i className="safe-route-key" />GeoDrain safe route</span></div>
@@ -1045,6 +1241,38 @@ function App() {
           )}
         </section>
       </main>
+      {demoStep > 0 && (
+        <aside className="pitch-demo-card" aria-live="polite" aria-label="VISAI guided demo">
+          <div className="pitch-demo-topline"><span><Presentation size={14} />VISAI PITCH DEMO</span><strong>STEP {demoStep} / 4</strong></div>
+          <h2>{[
+            "",
+            "Monsoon stress test",
+            "Flood-aware safe routing",
+            "AI drain reports and crew response",
+            "Plan a more resilient city",
+          ][demoStep]}</h2>
+          <p>{[
+            "",
+            "Avadi is showing a 150 mm monsoon scenario. Red zones identify streets with the highest estimated flood exposure.",
+            "Compare a normal drive with GeoDrain’s elevation-aware route recommendation around lower-risk terrain.",
+            "Open Worker Crew Tracker to see AI-verified drain tickets, assigned teams, and clearance progress. Switch to Citizen Report to review photo verification.",
+            "Drain upgrades, permeable surfaces, and tree canopy shift the simulated risk colors and reveal priority streets.",
+          ][demoStep]}</p>
+          <div className="pitch-demo-actions">
+            {demoStep === 3 && (
+              <button
+                type="button"
+                className="pitch-exit-button pitch-view-toggle"
+                onClick={() => setReportTab((tab) => tab === "worker" ? "citizen" : "worker")}
+              >
+                {reportTab === "worker" ? "Show Citizen Report" : "Show Crew Tracker"}
+              </button>
+            )}
+            <button type="button" className="pitch-exit-button" onClick={() => setDemoStep(0)}>Exit Demo</button>
+            <button type="button" className="pitch-next-button" onClick={advancePitchDemo}>{demoStep === 4 ? "Finish Demo" : "Next"}<ArrowUpRight size={14} /></button>
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

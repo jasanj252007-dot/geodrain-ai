@@ -1,14 +1,49 @@
 # GeoDrain AI
 
-GeoDrain AI is a pure-software predictive urban waterlogging application. The repository contains a FastAPI backend and a React + Vite dashboard with an interactive Avadi map.
+**Urban Waterlogging & Micro-Climate Resilience**
 
-## Run locally
+GeoDrain AI is a portable, open-access software demonstration for exploring localized flood exposure, weather, safer routes, citizen drain reports, and municipal resilience planning across Tamil Nadu. It combines a FastAPI service, a React dashboard, OpenStreetMap/OSRM/Open-Meteo data, and a local SQLite report store.
 
-Install Python 3.10 or newer and Node.js 20.19 or newer. Open two terminals at the repository root and keep both servers running.
+> Risk, elevation fallback, image verification, cooling, and route-depth values are estimates for demonstration. They are not a substitute for surveyed engineering data, emergency instructions, or a trained computer-vision model.
 
-### Windows PowerShell
+## Project Overview
 
-**Terminal 1 - Backend**
+The dashboard opens at Avadi / Vel Tech and can search or jump to cities across Tamil Nadu. Users can inspect rainfall scenarios on a Leaflet map, compare flood-aware routes, submit drain reports without an account, and use the worker tracker to assign crews and record clearance. City Planner Mode estimates how drainage upgrades, permeable surfaces, and tree canopy could change modeled zone risk.
+
+Reports and demo tickets are stored locally in `backend/geodrain.db`. The database and its three initial Avadi examples are created automatically when the backend starts; no database setup or credentials are required.
+
+## SDG Alignment
+
+- **UN SDG 11: Sustainable Cities and Communities.** The app demonstrates urban resilience planning, citizen reporting, drain maintenance workflows, and flood-aware route exploration.
+- **UN SDG 13: Climate Action.** Rainfall scenarios and green-canopy planning help communicate climate adaptation options and urban heat mitigation.
+
+These are project goals and educational alignments, not claims of measured SDG impact.
+
+## Tech Stack
+
+- **Frontend:** React, Vite, Tailwind CSS, Leaflet, React Leaflet, Lucide icons
+- **Backend:** Python 3, FastAPI, Uvicorn, Python standard library
+- **Local persistence:** SQLite through Python's built-in `sqlite3`
+- **Open data services:** Open-Meteo Forecast, Geocoding and Elevation; OpenStreetMap Overpass; OSRM public routing
+- **Map layers:** OpenStreetMap tiles and Esri World Imagery
+
+No login, password, API key, or additional Python package is required for the project features. Internet access is used for live map tiles and external open-data services; local fallback behavior is provided where supported.
+
+## Features
+
+- Tamil Nadu city search, quick locations, map-click scans, and dynamic weather
+- Flood-risk zones, rainfall simulation, heat-island estimates, and high-ground hints
+- Normal and lower-risk route comparison with map-pickable endpoints
+- Citizen drain photo reports with deterministic image-signature verification
+- Worker crew assignment, ticket progression, and local SQLite persistence
+- City Planner intervention sliders, before/after impacts, and prioritized zone recommendations
+- VISAI guided pitch walkthrough and downloadable municipal action report
+
+## Setup: Windows
+
+Use Python 3.10+ and Node.js 20.19+ (Node.js 22 LTS is recommended). Open two PowerShell terminals at the repository root and leave both running.
+
+**Step 1: Start the backend (Terminal 1)**
 
 ```powershell
 cd backend
@@ -18,9 +53,9 @@ python -m pip install -r requirements.txt
 python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-If PowerShell blocks virtual environment activation, run `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser` once, then activate the environment again.
+If PowerShell prevents environment activation, run `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser` once, then activate the environment again.
 
-**Terminal 2 - Frontend**
+**Step 2: Start the frontend (Terminal 2)**
 
 ```powershell
 cd frontend
@@ -29,9 +64,15 @@ Copy-Item .env.example .env
 npm run dev
 ```
 
-### macOS / Linux
+**Step 3: Open the app**
 
-**Terminal 1 - Backend**
+Visit `http://localhost:5173`. The API documentation is at `http://localhost:8000/docs`; its health check is `http://localhost:8000/api/health`.
+
+## Setup: macOS / Linux
+
+Use Python 3.10+ and Node.js 20.19+ (Node.js 22 LTS is recommended). Open two terminals at the repository root and leave both running.
+
+**Step 1: Start the backend (Terminal 1)**
 
 ```bash
 cd backend
@@ -41,7 +82,7 @@ python -m pip install -r requirements.txt
 python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-**Terminal 2 - Frontend**
+**Step 2: Start the frontend (Terminal 2)**
 
 ```bash
 cd frontend
@@ -50,20 +91,10 @@ cp .env.example .env
 npm run dev
 ```
 
-The dashboard will be available at `http://localhost:5173`, and the API at `http://localhost:8000`. The frontend defaults to `http://127.0.0.1:8000` if its local `.env` file is absent. Its health badge checks `GET /api/health` on load.
+**Step 3: Open the app**
 
-Check that the backend is running by opening `http://localhost:8000/api/health`; the response should be:
+Visit `http://localhost:5173`. The API documentation is at `http://localhost:8000/docs`; its health check is `http://localhost:8000/api/health`.
 
-```json
-{
-  "status": "ok",
-  "app": "GeoDrain AI",
-  "message": "Backend is running smoothly"
-}
-```
+## Configuration and Data
 
-Interactive API documentation is available at `http://localhost:8000/docs`.
-
-## Configuration
-
-The backend's root `.env.example` contains server configuration placeholders. The frontend's `frontend/.env.example` sets `VITE_API_URL=http://127.0.0.1:8000`. Copy each example to `.env` in its own directory when configuring local values. `.env` files are ignored by Git; the examples are safe to commit.
+The frontend defaults to `http://127.0.0.1:8000` if `frontend/.env` is absent. Copy `frontend/.env.example` to `frontend/.env` only when changing that local API address. The backend's root `.env.example` documents its starter settings. Environment files, virtual environments, build output, and local database files are ignored by Git.
