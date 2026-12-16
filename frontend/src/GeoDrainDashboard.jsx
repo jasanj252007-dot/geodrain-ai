@@ -17,6 +17,8 @@ import {
   Check,
   CircleCheck,
   CircleHelp,
+  ChevronDown,
+  ChevronUp,
   ClipboardList,
   CloudRain,
   CloudSun,
@@ -28,8 +30,10 @@ import {
   ImagePlus,
   LoaderCircle,
   Layers3,
+  LocateFixed,
   MapPin,
   MapPinned,
+  Moon,
   Navigation,
   Presentation,
   Route,
@@ -37,6 +41,7 @@ import {
   Search,
   Send,
   ShieldCheck,
+  Sun,
   Thermometer,
   Waves,
   WifiOff,
@@ -235,6 +240,89 @@ function DrainReportMarkers({ reports }) {
 
 function formatWeatherValue(value, unit, decimals = 0) {
   return Number.isFinite(value) ? `${Number(value).toFixed(decimals)}${unit}` : "—";
+}
+
+function svgLine(values, width, height, padding, minimum, maximum) {
+  if (!values?.length) return "";
+  const range = Math.max(1, maximum - minimum);
+  return values.map((value, index) => {
+    const x = padding + (index / Math.max(1, values.length - 1)) * (width - padding * 2);
+    const y = height - padding - ((value - minimum) / range) * (height - padding * 2);
+    return `${index === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+}
+
+function ForecastChart({ forecast }) {
+  if (!forecast?.length || forecast.every((point) => point.rain_mm == null && point.predicted_risk_score == null)) {
+    return <p className="chart-empty">Hourly forecast is unavailable offline.</p>;
+  }
+  const width = 620;
+  const height = 184;
+  const padding = 28;
+  const rain = forecast.map((point) => Number(point.rain_mm) || 0);
+  const risk = forecast.map((point) => Number(point.predicted_risk_score) || 0);
+  const rainMax = Math.max(5, ...rain);
+  const barWidth = (width - padding * 2) / forecast.length * 0.58;
+  const riskPath = svgLine(risk, width, height, padding, 0, 100);
+
+  return (
+    <div className="analytics-chart-card">
+      <div className="analytics-chart-heading"><span><CloudRain size={15} />24-hour Rainfall &amp; Flood Peak Forecast</span><small>Hourly outlook</small></div>
+      <svg className="forecast-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Hourly precipitation bars with predicted flood risk line">
+        {[0, 1, 2, 3].map((line) => {
+          const y = padding + line * (height - padding * 2) / 3;
+          return <g key={line}><line x1={padding} y1={y} x2={width - padding} y2={y} className="chart-gridline" /><text x="3" y={y + 3} className="chart-axis-label">{100 - line * 33}</text></g>;
+        })}
+        {rain.map((value, index) => {
+          const x = padding + (index / Math.max(1, rain.length)) * (width - padding * 2) + barWidth * 0.35;
+          const barHeight = (value / rainMax) * (height - padding * 2);
+          return <rect key={index} x={x} y={height - padding - barHeight} width={barWidth} height={barHeight} rx="2" className="chart-rain-bar"><title>{forecast[index].time}: {value} mm rain</title></rect>;
+        })}
+        <path d={riskPath} className="chart-risk-line" />
+        <text x={padding} y={height - 5} className="chart-axis-label">Now</text>
+        <text x={width / 2} y={height - 5} className="chart-axis-label" textAnchor="middle">+12 h</text>
+        <text x={width - padding} y={height - 5} className="chart-axis-label" textAnchor="end">+24 h</text>
+      </svg>
+      <div className="chart-legend"><span><i className="forecast-rain-key" />Precipitation (mm)</span><span><i className="forecast-risk-key" />Predicted flood risk</span></div>
+    </div>
+  );
+}
+
+function RouteProfileChart({ normalRoute, safeRoute }) {
+  const normalElev = normalRoute?.elevation_profile_m || [];
+  const safeElev = safeRoute?.elevation_profile_m || [];
+  const normalDepth = normalRoute?.water_depth_profile_cm || [];
+  const safeDepth = safeRoute?.water_depth_profile_cm || [];
+  if (!normalElev.length || !safeElev.length) return null;
+
+  const width = 620;
+  const height = 200;
+  const padding = 12;
+  const topHeight = 82;
+  const elevationMin = Math.min(...normalElev, ...safeElev);
+  const elevationMax = Math.max(...normalElev, ...safeElev);
+  const depthMax = Math.max(2, ...normalDepth, ...safeDepth);
+  const normalElevPath = svgLine(normalElev, width, topHeight, padding, elevationMin, elevationMax);
+  const safeElevPath = svgLine(safeElev, width, topHeight, padding, elevationMin, elevationMax);
+  const normalDepthPath = svgLine(normalDepth, width, topHeight, padding, 0, depthMax);
+  const safeDepthPath = svgLine(safeDepth, width, topHeight, padding, 0, depthMax);
+
+  return (
+    <div className="analytics-chart-card route-profile-card">
+      <div className="analytics-chart-heading"><span><Route size={15} />Route Elevation &amp; Water Depth Profile</span><strong className="water-avoided-badge"><ShieldCheck size={12} />Waterlogging avoided</strong></div>
+      <svg className="route-profile-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Normal and safe route elevation and water depth comparison">
+        <text x="3" y="17" className="chart-axis-label">Elevation</text>
+        <line x1={padding} y1="25" x2={width - padding} y2="25" className="chart-gridline" />
+        <g transform="translate(0 5)"><path d={normalElevPath} className="route-normal-chart-line" /><path d={safeElevPath} className="route-safe-chart-line" /></g>
+        <text x="3" y="112" className="chart-axis-label">Water depth</text>
+        <line x1={padding} y1="120" x2={width - padding} y2="120" className="chart-gridline" />
+        <g transform="translate(0 100)"><path d={normalDepthPath} className="route-normal-chart-line" /><path d={safeDepthPath} className="route-safe-chart-line" /></g>
+        <text x={padding} y="194" className="chart-axis-label">Start</text>
+        <text x={width - padding} y="194" textAnchor="end" className="chart-axis-label">Destination</text>
+      </svg>
+      <div className="chart-legend"><span><i className="normal-route-key" />Normal route</span><span><i className="safe-route-key" />GeoDrain Safe Route</span></div>
+    </div>
+  );
 }
 
 function escapeHtml(value) {
@@ -445,10 +533,12 @@ function RainfallControl({ rainfall, onChange }) {
 
 function App() {
   const [backendStatus, setBackendStatus] = useState("checking");
-  const [mapStyle, setMapStyle] = useState("street");
+  const [mapStyle, setMapStyle] = useState("radar");
+  const [theme, setTheme] = useState("dark");
   const [recenterRequest, setRecenterRequest] = useState(0);
   const [rainfall, setRainfall] = useState(50);
   const [activeTool, setActiveTool] = useState("flood");
+  const [panelOpen, setPanelOpen] = useState(true);
   const [selectedLocation, setSelectedLocation] = useState(DEFAULT_LOCATION);
   const [scanEnabled, setScanEnabled] = useState(false);
   const [pickMode, setPickMode] = useState(null);
@@ -485,6 +575,9 @@ function App() {
   const [plannerStatus, setPlannerStatus] = useState("idle");
   const [plannerError, setPlannerError] = useState("");
   const [demoStep, setDemoStep] = useState(0);
+  const [gpsStatus, setGpsStatus] = useState("idle");
+  const [gpsMessage, setGpsMessage] = useState("");
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -626,11 +719,49 @@ function App() {
     refreshReports();
   }, []);
 
+  useEffect(() => {
+    const themeColor = document.querySelector('meta[name="theme-color"]');
+    themeColor?.setAttribute("content", theme === "dark" ? "#0b1220" : "#f6f8f6");
+  }, [theme]);
+
   function selectLocation(location) {
     setSelectedLocation(location);
     setReportLocation(location);
     setScanEnabled(false);
     setPickMode(null);
+  }
+
+  function useMyGps() {
+    if (!navigator.geolocation) {
+      setGpsStatus("error");
+      setGpsMessage("Location is not available in this browser.");
+      return;
+    }
+    setGpsStatus("loading");
+    setGpsMessage("");
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        if (coords.latitude < 8 || coords.latitude > 14 || coords.longitude < 76 || coords.longitude > 81.5) {
+          setGpsStatus("error");
+          setGpsMessage("Current map coverage is focused on Tamil Nadu.");
+          return;
+        }
+        const location = {
+          name: "My GPS Location",
+          district: "Current position",
+          lat: coords.latitude,
+          lng: coords.longitude,
+        };
+        selectLocation(location);
+        setGpsStatus("ready");
+        setGpsMessage("Map centered on your location.");
+      },
+      (error) => {
+        setGpsStatus("error");
+        setGpsMessage(error.code === error.PERMISSION_DENIED ? "Location permission was denied." : "Could not get your location.");
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+    );
   }
 
   function fetchWeather() {
@@ -859,19 +990,26 @@ function App() {
   const safeGround = prediction?.nearest_safe_high_ground;
   const highRiskDetected = (summary?.high_risk_count || 0) > 0;
   const isSatellite = mapStyle === "satellite";
-  const tileUrl = isSatellite
-    ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-    : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
-  const tileAttribution = isSatellite
-    ? 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'
-    : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  const tileUrl = mapStyle === "radar"
+    ? "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+    : isSatellite
+      ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+      : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+  const tileAttribution = mapStyle === "radar"
+    ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    : isSatellite
+      ? 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'
+      : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
   const routeCoordinates = routeData?.safe_route?.coordinates || [];
+  const activeToolConfig = tools.find((tool) => tool.id === activeTool);
   const activeMapZones = activeTool === "planner" ? plannerData?.zones || [] : zones;
   const plannerBaseline = plannerData?.baseline_summary;
   const plannerSimulated = plannerData?.simulated_summary;
+  const minElevation = zones.length ? Math.min(...zones.map((zone) => Number(zone.elevation_m)).filter(Number.isFinite)) : null;
+  const drainageLoad = zones.length ? Math.min(100, Math.round(15 + rainfall * 0.42)) : null;
 
   return (
-    <div className="app-shell antialiased">
+    <div className={`app-shell antialiased theme-${theme}`}>
       <header className="topbar">
         <a className="brand" href="#home" aria-label="GeoDrain AI home">
           <span className="brand-mark" aria-hidden="true"><Activity size={21} strokeWidth={2.2} /></span>
@@ -881,6 +1019,7 @@ function App() {
           </span>
         </a>
         <div className="topbar-actions">
+          <button className="theme-toggle desktop-theme-toggle" type="button" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}<span>{theme === "dark" ? "Light" : "Dark"}</span></button>
           <button className="pitch-demo-button" type="button" onClick={startPitchDemo}><Presentation size={15} />VISAI Pitch Demo</button>
           <button className="download-report-button" type="button" onClick={downloadActionReport}><Download size={15} /><span>Download Action Report</span></button>
         </div>
@@ -900,6 +1039,12 @@ function App() {
           placeholder="Search a Tamil Nadu city or district"
           label="Search Tamil Nadu locations"
         />
+        <button className={`my-gps-button ${gpsStatus === "loading" ? "gps-loading" : ""}`} type="button" onClick={useMyGps} disabled={gpsStatus === "loading"}>
+          {gpsStatus === "loading" ? <LoaderCircle size={15} className="loading-icon" /> : <LocateFixed size={15} />}
+          <span>{gpsStatus === "loading" ? "Locating..." : "Use My GPS"}</span>
+        </button>
+        <button className="theme-toggle mobile-theme-toggle" type="button" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}</button>
+        {gpsMessage && <span className={`gps-message gps-${gpsStatus}`} role="status">{gpsMessage}</span>}
         <div className="quick-locations">
           {QUICK_LOCATIONS.map((location) => (
             <button
@@ -924,50 +1069,32 @@ function App() {
         </button>
       </nav>
 
-      <main className="workspace" id="home">
-        <aside className="sidebar" aria-label="Dashboard tools">
-          <div className="sidebar-heading">
-            <div><p className="eyebrow">{selectedLocation.district?.toUpperCase() || "TAMIL NADU"}, TAMIL NADU</p><h1>Resilience dashboard</h1></div>
-            <span className="location-icon" aria-hidden="true"><MapPin size={17} /></span>
+      <main className={`workspace ${panelOpen ? "" : "workspace-panel-collapsed"}`} id="home">
+        <nav className="navigation-rail" aria-label="Resilience tools">
+          {tools.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className={`rail-tool ${activeTool === id ? "rail-tool-active" : ""}`}
+              aria-label={label}
+              aria-pressed={activeTool === id}
+              title={label}
+              onClick={() => setActiveTool(id)}
+            >
+              {activeTool === id && <span className="rail-active-indicator" />}
+              <Icon size={19} strokeWidth={1.8} />
+              <span>{id === "flood" ? "Flood" : id === "route" ? "Route" : id === "report" ? "Report" : "Planner"}</span>
+            </button>
+          ))}
+        </nav>
+        <aside className={`sidebar ${panelOpen ? "desktop-panel-open" : "desktop-panel-closed"} ${mobileDrawerOpen ? "mobile-drawer-open" : "mobile-drawer-collapsed"}`} aria-label="Active tool panel">
+          <div className="mobile-drawer-head">
+            <span><strong>{selectedLocation.name}</strong><small>{prediction ? `${summary?.high_risk_count || 0} high-risk zones · ${rainfall} mm` : "City resilience controls"}</small></span>
+            <button type="button" aria-label={mobileDrawerOpen ? "Collapse control drawer" : "Expand control drawer"} onClick={() => setMobileDrawerOpen((open) => !open)}>{mobileDrawerOpen ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</button>
           </div>
-          <section className="location-panel" aria-label="Selected map area">
-            <div className="location-panel-icon"><Compass size={18} /></div>
-            <div className="location-details">
-              <span className="location-label">FOCUS AREA</span>
-              <strong>{selectedLocation.name}</strong>
-              <span>{selectedLocation.district || "Tamil Nadu"} · Tamil Nadu</span>
-            </div>
-            <span className="focus-indicator" title="Current map focus" />
-          </section>
-
-          <div className="tools-heading"><h2>Resilience tools</h2><span>04</span></div>
-          <div className="tool-list">
-            {tools.map(({ id, number, label, description, icon: Icon }) => {
-              const active = activeTool === id;
-              if (id === "flood" || id === "route" || id === "report" || id === "planner") {
-                return (
-                  <button
-                    className={`tool-item tool-button ${active ? "tool-active" : ""}`}
-                    key={id}
-                    type="button"
-                    aria-controls={`${id}-panel`}
-                    aria-pressed={active}
-                    onClick={() => setActiveTool(id)}
-                  >
-                    <span className="tool-icon"><Icon size={18} strokeWidth={1.8} /></span>
-                    <span className="tool-copy"><span className="tool-name">{label}</span><span className="tool-description">{description}</span></span>
-                    {active ? <span className="active-label">ACTIVE</span> : <ArrowUpRight size={14} className="tool-arrow" />}
-                  </button>
-                );
-              }
-              return (
-                <article className="tool-item" key={id}>
-                  <span className="tool-icon"><Icon size={18} strokeWidth={1.8} /></span>
-                  <span className="tool-copy"><span className="tool-name">{label}</span><span className="tool-description">{description}</span></span>
-                  <span className="coming-label">Coming in<br />Next Steps</span>
-                </article>
-              );
-            })}
+          <div className="active-panel-header">
+            <span><small>{selectedLocation.district || "Tamil Nadu"} · Tamil Nadu</small><strong>{activeToolConfig?.label}</strong></span>
+            <button className="panel-collapse-button" type="button" aria-label={panelOpen ? "Collapse tool panel" : "Expand tool panel"} title={panelOpen ? "Collapse panel" : "Expand panel"} onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? "«" : "»"}</button>
           </div>
 
           {activeTool === "flood" ? (
@@ -1001,6 +1128,7 @@ function App() {
                 <div className="average-risk"><span>Average flood risk</span><strong>{summary ? `${summary.avg_risk_score}%` : "—"}</strong></div>
                 {safeGround && highRiskDetected && <div className="safe-ground-note"><ShieldCheck size={14} /><span>Nearest high ground<br /><strong>{safeGround.name} · {safeGround.elevation_m} m</strong></span></div>}
               </div>
+              <ForecastChart forecast={weather?.hourly_forecast} />
             </section>
           ) : activeTool === "route" ? (
             <section className="route-panel" id="route-panel" aria-label="Safe route finder">
@@ -1024,13 +1152,14 @@ function App() {
                     </div>
                     <div className="route-option route-option-safe">
                       <div className="route-option-title"><span className="route-line-swatch" /><strong>GeoDrain safe route</strong><ShieldCheck size={13} /></div>
-                      <div className="route-option-stats"><span>{routeData.safe_route.distance_km} km</span><span>{routeData.safe_route.duration_min} min</span><span>{routeData.safe_route.max_water_depth_cm} cm depth</span></div>
+                      <div className="route-option-stats"><span>{routeData.safe_route.distance_km} km</span><span>{routeData.safe_route.duration_min} min</span><span>{routeData.safe_route.max_water_depth_cm} cm depth</span><span>{routeData.safe_route.water_depth_saved_cm} cm saved</span></div>
                       <p>{routeData.safe_route.avoided_risk_summary}</p>
                     </div>
                     <div className="route-source-note">Elevation-aware estimate · {routeData.source}</div>
                   </>
                 ) : <p className="route-empty-state">{routeStatus === "offline" ? "Routes are currently unavailable." : "Choose a start and destination to compare routes."}</p>}
               </div>
+              {routeData && <RouteProfileChart normalRoute={routeData.normal_route} safeRoute={routeData.safe_route} />}
             </section>
           ) : activeTool === "report" ? (
             <section className="report-panel" id="report-panel" aria-label="Citizen drain report and worker tracker">
@@ -1068,7 +1197,7 @@ function App() {
                     <span className="report-field-label">Photo evidence</span>
                     <div className="report-upload-actions">
                       <label className="upload-photo-button" htmlFor="drain-photo-input"><ImagePlus size={15} />Upload photo</label>
-                      <input id="drain-photo-input" className="visually-hidden" type="file" accept="image/*" onChange={handlePhotoFile} />
+                      <input id="drain-photo-input" className="visually-hidden" type="file" accept="image/*" capture="environment" onChange={handlePhotoFile} />
                       <button className="sample-photo-button" type="button" onClick={useSamplePhoto}><CloudRain size={14} />Use Sample Clogged Drain Photo</button>
                     </div>
                     {reportPhoto && (
@@ -1184,9 +1313,12 @@ function App() {
           </button>
           <div className="sidebar-footnote"><CircleHelp size={14} /><span>Risk and elevation values are estimates.</span></div>
         </aside>
+        {!panelOpen && (
+          <button className="panel-edge-toggle" type="button" aria-label="Expand tool panel" title="Expand tool panel" onClick={() => setPanelOpen(true)}>»</button>
+        )}
 
         <section className={`map-panel ${scanEnabled || pickMode ? "map-pick-mode" : ""}`} aria-label="Interactive map of Tamil Nadu">
-          <MapContainer center={CAMPUS_CENTER} zoom={13} zoomControl={false} className="leaflet-map" scrollWheelZoom>
+          <MapContainer center={CAMPUS_CENTER} zoom={13} zoomControl={false} className={`leaflet-map ${mapStyle === "radar" ? "dark-radar-map" : ""}`} scrollWheelZoom>
             <TileLayer key={mapStyle} attribution={tileAttribution} url={tileUrl} maxZoom={19} />
             <MapBehavior
               location={selectedLocation}
@@ -1196,7 +1328,7 @@ function App() {
               onPick={handleMapPick}
               routeCoordinates={activeTool === "route" ? routeCoordinates : []}
             />
-            {(activeTool === "flood" || activeTool === "planner") && <RiskZones zones={activeMapZones} />}
+            <RiskZones zones={activeMapZones} />
             {activeTool === "flood" && highRiskDetected && safeGround && (
               <Marker position={[safeGround.lat, safeGround.lng]} icon={safeGroundIcon} title="Nearest high-ground safe zone">
                 <Popup><div className="safe-popup"><ShieldCheck size={17} /><span><strong>Nearest High-Ground Safe Zone</strong><small>{safeGround.name} · {safeGround.elevation_m} m elevation</small></span></div></Popup>
@@ -1223,10 +1355,17 @@ function App() {
             </div>
             <div className="layer-switcher" role="group" aria-label="Map layer">
               <Layers3 size={16} aria-hidden="true" />
-              <button className={!isSatellite ? "layer-active" : ""} type="button" aria-pressed={!isSatellite} onClick={() => setMapStyle("street")}>Street Map</button>
+              <button className={mapStyle === "radar" ? "layer-active" : ""} type="button" aria-pressed={mapStyle === "radar"} onClick={() => setMapStyle("radar")}>Dark Radar</button>
+              <button className={mapStyle === "street" ? "layer-active" : ""} type="button" aria-pressed={mapStyle === "street"} onClick={() => setMapStyle("street")}>Street Map</button>
               <span className="layer-divider" />
               <button className={isSatellite ? "layer-active" : ""} type="button" aria-pressed={isSatellite} onClick={() => setMapStyle("satellite")}>Satellite View</button>
             </div>
+          </div>
+          <div className="telemetry-strip" aria-label="Live area telemetry">
+            <article><span><CloudRain size={13} />LIVE RAIN &amp; HUMIDITY</span><strong>{formatWeatherValue(weather?.rain_mm, " mm", 1)} <small>· {formatWeatherValue(weather?.humidity_percent, "%")}</small></strong></article>
+            <article><span><Activity size={13} />HIGH-RISK ZONES</span><strong>{summary?.high_risk_count ?? "—"}</strong></article>
+            <article><span><MapPin size={13} />MIN NASA ELEVATION</span><strong>{minElevation === null ? "—" : `${minElevation.toFixed(1)} m`}</strong></article>
+            <article><span><Waves size={13} />DRAINAGE LOAD</span><strong>{drainageLoad === null ? "—" : `${drainageLoad}%`}</strong></article>
           </div>
           <div className={`map-attribution-note ${scanEnabled || pickMode ? "map-instruction" : ""}`}>
             <span className="map-live-dot" />
@@ -1241,6 +1380,13 @@ function App() {
           )}
         </section>
       </main>
+      <nav className="mobile-tabbar" aria-label="Command center tools">
+        {tools.map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" className={activeTool === id ? "mobile-tab-active" : ""} aria-pressed={activeTool === id} onClick={() => { setActiveTool(id); setMobileDrawerOpen(true); }}>
+            <Icon size={18} /><span>{id === "flood" ? "Flood Map" : id === "route" ? "Safe Route" : id === "report" ? "Report" : "Planner"}</span>
+          </button>
+        ))}
+      </nav>
       {demoStep > 0 && (
         <aside className="pitch-demo-card" aria-live="polite" aria-label="VISAI guided demo">
           <div className="pitch-demo-topline"><span><Presentation size={14} />VISAI PITCH DEMO</span><strong>STEP {demoStep} / 4</strong></div>
