@@ -1652,3 +1652,95 @@ html, body, #root {
     bottom: 66px !important;
   }
 }
+/* === CLEAN GOOGLE-MAPS MOBILE LAYOUT === */
+@media (max-width: 768px) {
+  .map-toolbar {
+    position: absolute !important;
+    top: 8px !important;
+    left: 8px !important;
+    right: 8px !important;
+    bottom: auto !important;
+    transform: none !important;
+    margin: 0 !important;
+    width: auto !important;
+    max-width: calc(100% - 16px) !important;
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 6px !important;
+    overflow-x: auto !important;
+    scrollbar-width: none;
+    z-index: 910 !important;
+  }
+
+  .map-toolbar::-webkit-scrollbar,
+  .telemetry-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Hide duplicate location/coordinate card on small phone screens so center map stays open */
+  .map-toolbar > :first-child {
+    display: none !important;
+  }
+
+  .map-toolbar > * {
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  .telemetry-strip {
+    position: absolute !important;
+    top: 48px !important;
+    left: 8px !important;
+    right: 8px !important;
+    bottom: auto !important;
+    transform: none !important;
+    margin: 0 !important;
+    width: auto !important;
+    max-width: calc(100% - 16px) !important;
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+    overflow-x: auto !important;
+    scrollbar-width: none;
+    z-index: 905 !important;
+  }
+
+  .telemetry-strip > * {
+    flex: 0 0 auto !important;
+    min-width: 112px !important;
+    padding: 5px 9px !important;
+    font-size: 11px !important;
+  }
+
+  /* Hide floating onboarding hint banner on phone so center map is unobstructed */
+  .map-panel .map-hint,
+  .map-panel .map-tip,
+  .map-panel .onboarding-tip,
+  .map-panel [class*="hint"],
+  .map-panel [class*="tip"] {
+    display: none !important;
+  }
+
+  /* Add Google Maps style drag-pill handle on bottom drawer */
+  .sidebar.mobile-drawer-collapsed::before,
+  .sidebar.mobile-drawer-open::before {
+    content: "";
+    display: block;
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.55);
+    margin: 6px auto 4px auto;
+  }
+
+  .sidebar.mobile-drawer-collapsed {
+    max-height: 64px !important;
+  }
+
+  .leaflet-bottom.leaflet-right {
+    bottom: 70px !important;
+  }
+}
