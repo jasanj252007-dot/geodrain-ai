@@ -17,6 +17,7 @@ from app.services import (
     find_safe_routes,
     get_live_weather,
     haversine_km,
+    reverse_location,
     scan_flood_zones,
     score_zones,
     search_locations,
@@ -27,7 +28,7 @@ app = FastAPI(title="GeoDrain AI")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "*"],
+    allow_origins=["*"],
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -53,10 +54,18 @@ def locations_search(q: str = Query(default="", max_length=80)) -> dict[str, obj
     return {"query": q, "results": search_locations(q)}
 
 
+@app.get("/api/locations/reverse")
+def location_reverse(
+    lat: float = Query(..., ge=8, le=14),
+    lng: float = Query(..., ge=76, le=81.5),
+) -> dict[str, object]:
+    return reverse_location(lat, lng)
+
+
 @app.get("/api/weather/live")
 def live_weather(
-    lat: float = Query(default=13.1770, ge=8, le=14),
-    lng: float = Query(default=80.0975, ge=76, le=81.5),
+    lat: float = Query(default=13.0418, ge=8, le=14),
+    lng: float = Query(default=80.2341, ge=76, le=81.5),
 ) -> dict[str, object]:
     return get_live_weather(lat, lng)
 
@@ -105,10 +114,10 @@ def predict_flood_endpoint(
 
 @app.get("/api/flood/scan")
 def flood_scan(
-    lat: float = Query(default=13.1770, ge=8, le=14),
-    lng: float = Query(default=80.0975, ge=76, le=81.5),
+    lat: float = Query(default=13.0418, ge=8, le=14),
+    lng: float = Query(default=80.2341, ge=76, le=81.5),
     rainfall_mm: float = Query(default=50, ge=0, le=200),
-    location_name: str = Query(default="Avadi", max_length=100),
+    location_name: str = Query(default="Chennai", max_length=100),
 ) -> dict[str, object]:
     return apply_report_risk_boost(scan_flood_zones(lat, lng, rainfall_mm, location_name))
 
@@ -361,6 +370,6 @@ def report_status_update(report_id: str, payload: dict[str, object]) -> dict[str
 
     crew_name = assigned_crew.strip() if isinstance(assigned_crew, str) else None
     if requested_status == "WORKER_ASSIGNED" and not crew_name:
-        crew_name = current["assigned_crew"] or "Avadi Rapid Drain Crew #1"
+        crew_name = current["assigned_crew"] or "Rapid Drain Response Crew #1"
     updated = update_report(report_id, requested_status, crew_name)
     return updated

@@ -35,39 +35,41 @@ import {
   MapPinned,
   Moon,
   Navigation,
-  Presentation,
   Route,
   RotateCcw,
   Search,
   Send,
   ShieldCheck,
+  Share2,
+  ThumbsUp,
   Sun,
   Thermometer,
   Waves,
+  X,
   WifiOff,
 } from "lucide-react";
 import markerIconUrl from "leaflet/dist/images/marker-icon.png";
 import markerIconRetinaUrl from "leaflet/dist/images/marker-icon-2x.png";
 import markerShadowUrl from "leaflet/dist/images/marker-shadow.png";
 
-const API_URL = (
-  import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000"
 ).replace(/\/$/, "");
 const DEFAULT_LOCATION = {
-  name: "Avadi / Vel Tech",
-  district: "Tiruvallur",
-  lat: 13.177,
-  lng: 80.0975,
+  name: "Chennai, Tamil Nadu",
+  district: "Chennai",
+  lat: 13.0418,
+  lng: 80.2341,
 };
 const QUICK_LOCATIONS = [
   DEFAULT_LOCATION,
-  { name: "Chennai T. Nagar", district: "Chennai", lat: 13.0418, lng: 80.2341 },
+  { name: "Chennai Central", district: "Chennai", lat: 13.0827, lng: 80.2707 },
   { name: "Madurai", district: "Madurai", lat: 9.9252, lng: 78.1198 },
   { name: "Coimbatore", district: "Coimbatore", lat: 11.0168, lng: 76.9558 },
   { name: "Trichy", district: "Tiruchirappalli", lat: 10.7905, lng: 78.7047 },
   { name: "Salem", district: "Salem", lat: 11.6643, lng: 78.146 },
 ];
-const CAMPUS_CENTER = [13.177, 80.0975];
+const DEFAULT_MAP_CENTER = [DEFAULT_LOCATION.lat, DEFAULT_LOCATION.lng];
 const riskColors = { HIGH: "#d84b45", MEDIUM: "#d99a22", LOW: "#27845b" };
 const tools = [
   { id: "flood", number: "01", label: "Flood Risk Simulator", description: "Rainfall and local flood exposure", icon: CloudRain },
@@ -207,7 +209,7 @@ function createSampleDrainPhoto() {
   context.fill();
   context.fillStyle = "#374c44";
   context.font = "600 18px sans-serif";
-  context.fillText("DRAIN BLOCKAGE · AVADI", 22, 38);
+  context.fillText("DRAIN BLOCKAGE · TAMIL NADU", 22, 38);
   return canvas.toDataURL("image/jpeg", 0.88);
 }
 
@@ -240,6 +242,24 @@ function DrainReportMarkers({ reports }) {
 
 function formatWeatherValue(value, unit, decimals = 0) {
   return Number.isFinite(value) ? `${Number(value).toFixed(decimals)}${unit}` : "—";
+}
+
+function readLocalValue(key, fallback) {
+  try {
+    const stored = window.localStorage.getItem(key);
+    return stored ? JSON.parse(stored) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function distanceMeters(pointA, pointB) {
+  const radians = (value) => value * Math.PI / 180;
+  const latDelta = radians(pointB.lat - pointA.lat);
+  const lngDelta = radians(pointB.lng - pointA.lng);
+  const value = Math.sin(latDelta / 2) ** 2
+    + Math.cos(radians(pointA.lat)) * Math.cos(radians(pointB.lat)) * Math.sin(lngDelta / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
 }
 
 function svgLine(values, width, height, padding, minimum, maximum) {
@@ -356,7 +376,7 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => {
       setSearching(true);
-      fetch(`${API_URL}/api/locations/search?q=${encodeURIComponent(searchTerm)}`, {
+      fetch(`${API_BASE_URL}/api/locations/search?q=${encodeURIComponent(searchTerm)}`, {
         signal: controller.signal,
       })
         .then((response) => {
@@ -422,7 +442,7 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
   );
 }
 
-function MapBehavior({ location, scanEnabled, pickMode, onScan, onPick, routeCoordinates }) {
+function MapBehavior({ location, scanEnabled, pickMode, onScan, onPick, onTap, routeCoordinates }) {
   const map = useMap();
 
   useEffect(() => {
@@ -446,6 +466,9 @@ function MapBehavior({ location, scanEnabled, pickMode, onScan, onPick, routeCoo
           district: "Map selection",
           ...point,
         });
+        onTap(point);
+      } else {
+        onTap(point);
       }
     },
   });
@@ -453,7 +476,7 @@ function MapBehavior({ location, scanEnabled, pickMode, onScan, onPick, routeCoo
   return null;
 }
 
-function RiskZones({ zones }) {
+function RiskZones({ zones, onZoneClick }) {
   if (!zones.length) return null;
   return (
     <>
@@ -471,6 +494,8 @@ function RiskZones({ zones }) {
             key={`${zone.name}-${zone.lat}-${zone.lng}`}
             center={[zone.lat, zone.lng]}
             radius={130}
+            bubblingMouseEvents={false}
+            eventHandlers={{ click: () => onZoneClick?.(zone) }}
             pathOptions={{ color, fillColor: color, fillOpacity: 0.24, weight: 2 }}
           >
             <Popup>
@@ -536,6 +561,7 @@ function App() {
   const [mapStyle, setMapStyle] = useState("radar");
   const [theme, setTheme] = useState("dark");
   const [recenterRequest, setRecenterRequest] = useState(0);
+  const [flyRequest, setFlyRequest] = useState(0);
   const [rainfall, setRainfall] = useState(50);
   const [activeTool, setActiveTool] = useState("flood");
   const [panelOpen, setPanelOpen] = useState(true);
@@ -578,10 +604,25 @@ function App() {
   const [gpsStatus, setGpsStatus] = useState("idle");
   const [gpsMessage, setGpsMessage] = useState("");
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [language, setLanguage] = useState("en");
+  const [savedPlaces, setSavedPlaces] = useState(() => {
+    const raw = readLocalValue("geodrain-commute-places", {});
+    const cleaned = {};
+    if (raw?.home && !String(raw.home.name || "").includes("Avadi / Vel Tech")) cleaned.home = raw.home;
+    if (raw?.work && !String(raw.work.name || "").includes("Avadi / Vel Tech")) cleaned.work = raw.work;
+    return cleaned;
+  });
+  const [editingCommutePlace, setEditingCommutePlace] = useState("");
+  const [civicPoints, setCivicPoints] = useState(() => Number(readLocalValue("geodrain-civic-points", 0)) || 0);
+  const [communityPulses, setCommunityPulses] = useState(() => readLocalValue("geodrain-community-pulses", {}));
+  const [placeCard, setPlaceCard] = useState(null);
+  const [placeRouteOrigin, setPlaceRouteOrigin] = useState(DEFAULT_LOCATION);
+  const [heavyRainTest, setHeavyRainTest] = useState(false);
+  const [mapHintVisible, setMapHintVisible] = useState(() => readLocalValue("geodrain-map-hint-dismissed", false) !== true);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`${API_URL}/api/health`, { signal: controller.signal })
+    fetch(`${API_BASE_URL}/api/health`, { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error("Health check failed");
         return response.json();
@@ -596,7 +637,7 @@ function App() {
   useEffect(() => {
     const controller = new AbortController();
     setWeatherStatus("loading");
-    fetch(`${API_URL}/api/weather/live?lat=${selectedLocation.lat}&lng=${selectedLocation.lng}`, {
+    fetch(`${API_BASE_URL}/api/weather/live?lat=${selectedLocation.lat}&lng=${selectedLocation.lng}`, {
       signal: controller.signal,
     })
       .then((response) => {
@@ -626,7 +667,7 @@ function App() {
         rainfall_mm: String(rainfall),
         location_name: selectedLocation.name,
       });
-      fetch(`${API_URL}/api/flood/scan?${query}`, { signal: controller.signal })
+      fetch(`${API_BASE_URL}/api/flood/scan?${query}`, { signal: controller.signal })
         .then((response) => {
           if (!response.ok) throw new Error("Flood scan failed");
           return response.json();
@@ -657,7 +698,7 @@ function App() {
         end_lng: String(routeEnd.lng),
         rainfall_mm: String(rainfall),
       });
-      fetch(`${API_URL}/api/route/safe?${query}`, { signal: controller.signal })
+      fetch(`${API_BASE_URL}/api/route/safe?${query}`, { signal: controller.signal })
         .then((response) => {
           if (!response.ok) throw new Error("Route search failed");
           return response.json();
@@ -682,7 +723,7 @@ function App() {
     const timeoutId = window.setTimeout(() => {
       setPlannerStatus("loading");
       setPlannerError("");
-      fetch(`${API_URL}/api/planner/simulate`, {
+      fetch(`${API_BASE_URL}/api/planner/simulate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -724,14 +765,264 @@ function App() {
     themeColor?.setAttribute("content", theme === "dark" ? "#0b1220" : "#f6f8f6");
   }, [theme]);
 
-  function selectLocation(location) {
+  useEffect(() => {
+    window.localStorage.setItem("geodrain-commute-places", JSON.stringify(savedPlaces));
+  }, [savedPlaces]);
+
+  useEffect(() => {
+    window.localStorage.setItem("geodrain-civic-points", String(civicPoints));
+  }, [civicPoints]);
+
+  useEffect(() => {
+    window.localStorage.setItem("geodrain-community-pulses", JSON.stringify(communityPulses));
+  }, [communityPulses]);
+
+  useEffect(() => {
+    if (!placeCard?.needsScan || !prediction?.zones?.length) return;
+    if (Math.abs(Number(prediction.lat) - placeCard.lat) > 0.0001 || Math.abs(Number(prediction.lng) - placeCard.lng) > 0.0001) return;
+    const nearest = prediction.zones.reduce((best, zone) => {
+      const currentDistance = distanceMeters(placeCard, zone);
+      const bestDistance = best ? distanceMeters(placeCard, best) : Infinity;
+      return currentDistance < bestDistance ? zone : best;
+    }, null);
+    setPlaceCard((current) => current?.pointKey === placeCard.pointKey
+      ? { ...current, ...nearest, name: nearest?.name || current.name, lat: current.lat, lng: current.lng, needsScan: false }
+      : current);
+  }, [prediction, placeCard]);
+
+  function selectLocation(location, preserveRouteOrigin = false, skipFly = false) {
+    if (!preserveRouteOrigin) setPlaceRouteOrigin(location);
     setSelectedLocation(location);
+    if (!skipFly) setFlyRequest((count) => count + 1);
     setReportLocation(location);
     setScanEnabled(false);
     setPickMode(null);
   }
 
-  function useMyGps() {
+  function resolvePlaceName(point, pointKey = "") {
+    const params = new URLSearchParams({ lat: String(point.lat), lng: String(point.lng) });
+    fetch(`${API_BASE_URL}/api/locations/reverse?${params}`)
+      .then((response) => {
+        if (!response.ok) throw new Error("Reverse geocoding unavailable");
+        return response.json();
+      })
+      .then((result) => {
+        const resolved = {
+          name: result.name || "Tamil Nadu location",
+          district: result.district || "Tamil Nadu",
+          lat: point.lat,
+          lng: point.lng,
+        };
+        setSelectedLocation((current) => distanceMeters(current, point) < 30 ? { ...current, ...resolved } : current);
+        setReportLocation((current) => distanceMeters(current, point) < 30 ? { ...current, ...resolved } : current);
+        setRouteStart((current) => distanceMeters(current, point) < 30 ? { ...current, ...resolved } : current);
+        setRouteEnd((current) => distanceMeters(current, point) < 30 ? { ...current, ...resolved } : current);
+        setSavedPlaces((current) => Object.fromEntries(
+          Object.entries(current).map(([key, saved]) => [
+            key,
+            distanceMeters(saved, point) < 30 ? { ...saved, ...resolved } : saved,
+          ]),
+        ));
+        if (pointKey) {
+          setPlaceCard((current) => current?.pointKey === pointKey
+            ? { ...current, name: resolved.name, district: resolved.district, needsScan: false }
+            : current);
+        }
+      })
+      .catch(() => {});
+  }
+
+  function savePreferredPlace(key) {
+    setEditingCommutePlace(key);
+  }
+
+  function usePreferredPlace(key) {
+    const saved = savedPlaces[key];
+    if (saved) {
+      selectLocation(saved);
+      setPlaceCard(null);
+      return;
+    }
+    setEditingCommutePlace(key);
+  }
+
+  function awardCivicPoints(amount) {
+    setCivicPoints((points) => points + amount);
+  }
+
+  function getPulseKey(place) {
+    return `${Number(place.lat).toFixed(3)},${Number(place.lng).toFixed(3)}`;
+  }
+
+  function registerCommunityPulse(kind) {
+    if (!placeCard) return;
+    const key = getPulseKey(placeCard);
+    setCommunityPulses((current) => ({
+      ...current,
+      [key]: {
+        ...(current[key] || { clear: 0, water: 0 }),
+        [kind]: (current[key]?.[kind] || 0) + 1,
+        last_reported: kind,
+        updated_at: new Date().toISOString(),
+      },
+    }));
+    awardCivicPoints(10);
+  }
+
+  function makePlaceCard(place, needsScan = false) {
+    const pointKey = `${Number(place.lat).toFixed(5)},${Number(place.lng).toFixed(5)}`;
+    setPlaceCard({
+      name: place.name || `Road point ${Number(place.lat).toFixed(4)}, ${Number(place.lng).toFixed(4)}`,
+      lat: Number(place.lat),
+      lng: Number(place.lng),
+      district: place.district || selectedLocation.district || "Tamil Nadu",
+      elevation_m: place.elevation_m ?? null,
+      flood_risk_score: place.flood_risk_score ?? null,
+      risk_level: place.risk_level ?? null,
+      estimated_water_depth_cm: place.estimated_water_depth_cm ?? null,
+      pointKey,
+      needsScan,
+    });
+  }
+
+  function handleMapTap(point) {
+    const nearestZone = zones.reduce((best, zone) => {
+      const zoneDistance = distanceMeters(point, zone);
+      const bestDistance = best ? distanceMeters(point, best) : Infinity;
+      return zoneDistance < bestDistance ? zone : best;
+    }, null);
+    const pointName = nearestZone && distanceMeters(point, nearestZone) <= 180
+      ? nearestZone.name
+      : "Finding nearby place…";
+    const location = {
+      name: pointName,
+      district: selectedLocation.district || "Tamil Nadu",
+      lat: point.lat,
+      lng: point.lng,
+    };
+    const pointKey = `${Number(point.lat).toFixed(5)},${Number(point.lng).toFixed(5)}`;
+    makePlaceCard({ ...nearestZone, ...location }, !nearestZone || distanceMeters(point, nearestZone) > 180);
+    selectLocation(location, false, true);
+    resolvePlaceName(point, pointKey);
+    setMobileDrawerOpen(false);
+  }
+
+  function handleZoneSelect(zone) {
+    const location = {
+      name: zone.name,
+      district: selectedLocation.district || "Tamil Nadu",
+      lat: zone.lat,
+      lng: zone.lng,
+    };
+    setPlaceRouteOrigin(selectedLocation);
+    makePlaceCard({ ...zone, ...location });
+    setSelectedLocation(location);
+    if (!skipFly) setFlyRequest((count) => count + 1);
+    setReportLocation(location);
+    setMobileDrawerOpen(false);
+  }
+
+  function startSafeRouteToPlace() {
+    if (!placeCard) return;
+    setRouteStart(placeRouteOrigin || selectedLocation);
+    setRouteEnd({
+      name: placeCard.name,
+      district: placeCard.district,
+      lat: placeCard.lat,
+      lng: placeCard.lng,
+    });
+    setActiveTool("route");
+    setPanelOpen(true);
+    setMobileDrawerOpen(true);
+    setPlaceCard(null);
+  }
+
+  function reportWaterAtPlace() {
+    if (!placeCard) return;
+    const location = {
+      name: placeCard.name,
+      district: placeCard.district,
+      lat: placeCard.lat,
+      lng: placeCard.lng,
+    };
+    setReportLocation(location);
+    setSelectedLocation(location);
+    if (!skipFly) setFlyRequest((count) => count + 1);
+    setActiveTool("report");
+    setReportTab("citizen");
+    setPickMode(null);
+    setPanelOpen(true);
+    setMobileDrawerOpen(true);
+    setPlaceCard(null);
+  }
+
+  function shareAlert(place = placeCard, route = null) {
+    if (!place) return;
+    const depth = route?.safe_route?.max_water_depth_cm ?? place.estimated_water_depth_cm;
+    const safety = depth == null
+      ? "Flood conditions are being checked."
+      : depth >= 15
+        ? `Flooded — avoid; estimated water depth ${depth} cm.`
+        : depth > 0
+          ? `Caution: estimated water depth ${depth} cm.`
+          : "Road appears dry based on the latest estimate.";
+    const message = [
+      `GeoDrain AI alert: ${place.name}, Tamil Nadu.`,
+      `${rainfall} mm rainfall scenario. ${safety}`,
+      route?.safe_route ? `Suggested safe route: ${route.safe_route.distance_km} km, estimated depth ${route.safe_route.max_water_depth_cm} cm.` : "",
+      `${window.location.origin}/?lat=${place.lat}&lng=${place.lng}`,
+    ].filter(Boolean).join(" ");
+    const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(message)}`;
+    const opened = window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(message).then(() => {
+        if (!opened) setGpsMessage("Alert copied. Paste it into WhatsApp to share.");
+      }).catch(() => {
+        if (!opened) window.location.href = `whatsapp://send?text=${encodeURIComponent(message)}`;
+      });
+      return;
+    }
+    if (!opened) window.location.href = `whatsapp://send?text=${encodeURIComponent(message)}`;
+  }
+
+  function toggleRainTest() {
+    if (heavyRainTest) {
+      setRainfall(Math.max(0, Math.round(Number(weather?.rain_mm) || 0)));
+      setHeavyRainTest(false);
+    } else {
+      setRainfall(150);
+      setHeavyRainTest(true);
+    }
+  }
+
+  function runDailyShortcut(shortcut) {
+    if (shortcut === "flood") {
+      setActiveTool("flood");
+      setPanelOpen(true);
+      setMobileDrawerOpen(true);
+    } else if (shortcut === "safe-route") {
+      setRouteStart(savedPlaces.home || selectedLocation);
+      setRouteEnd(savedPlaces.work || QUICK_LOCATIONS[1]);
+      setActiveTool("route");
+      setPanelOpen(true);
+      setMobileDrawerOpen(true);
+    } else if (shortcut === "report") {
+      if (placeCard) reportWaterAtPlace();
+      else {
+        setReportLocation(selectedLocation);
+        setActiveTool("report");
+        setReportTab("citizen");
+        setPanelOpen(true);
+        setMobileDrawerOpen(true);
+      }
+    } else if (shortcut === "fix") {
+      setActiveTool("planner");
+      setPanelOpen(true);
+      setMobileDrawerOpen(true);
+    }
+  }
+
+  function useMyGps(saveAs = "") {
     if (!navigator.geolocation) {
       setGpsStatus("error");
       setGpsMessage("Location is not available in this browser.");
@@ -747,12 +1038,17 @@ function App() {
           return;
         }
         const location = {
-          name: "My GPS Location",
+          name: "Finding nearby place…",
           district: "Current position",
           lat: coords.latitude,
           lng: coords.longitude,
         };
-        selectLocation(location);
+        selectLocation(location, false, true);
+        if (saveAs) {
+          setSavedPlaces((current) => ({ ...current, [saveAs]: location }));
+          setEditingCommutePlace("");
+        }
+        resolvePlaceName({ lat: coords.latitude, lng: coords.longitude });
         setGpsStatus("ready");
         setGpsMessage("Map centered on your location.");
       },
@@ -766,7 +1062,7 @@ function App() {
 
   function fetchWeather() {
     setWeatherStatus("loading");
-    fetch(`${API_URL}/api/weather/live?lat=${selectedLocation.lat}&lng=${selectedLocation.lng}`)
+    fetch(`${API_BASE_URL}/api/weather/live?lat=${selectedLocation.lat}&lng=${selectedLocation.lng}`)
       .then((response) => {
         if (!response.ok) throw new Error("Weather request failed");
         return response.json();
@@ -782,7 +1078,7 @@ function App() {
   }
 
   function handleMapScan(location) {
-    selectLocation(location);
+    selectLocation(location, false, true);
   }
 
   function handleMapPick(point) {
@@ -794,12 +1090,13 @@ function App() {
     if (pickMode === "start") setRouteStart(mapLocation);
     if (pickMode === "destination") setRouteEnd(mapLocation);
     if (pickMode === "report") setReportLocation(mapLocation);
+    resolvePlaceName(point);
     setPickMode(null);
   }
 
   async function refreshReports() {
     try {
-      const response = await fetch(`${API_URL}/api/reports`);
+      const response = await fetch(`${API_BASE_URL}/api/reports`);
       if (!response.ok) throw new Error("Could not load drain reports");
       const data = await response.json();
       setReports(data.reports || []);
@@ -827,7 +1124,7 @@ function App() {
 
   function useSamplePhoto() {
     setReportPhoto(createSampleDrainPhoto());
-    setReportPhotoName("Avadi sample clogged drain");
+    setReportPhotoName("Tamil Nadu sample clogged drain");
     setReportResult(null);
     setReportError("");
   }
@@ -841,7 +1138,7 @@ function App() {
     }
     setReportSubmitting(true);
     try {
-      const response = await fetch(`${API_URL}/api/reports/submit`, {
+      const response = await fetch(`${API_BASE_URL}/api/reports/submit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -857,6 +1154,7 @@ function App() {
       if (!response.ok) throw new Error(data.detail || "Report could not be submitted.");
       setReportResult(data);
       setReportDescription("");
+      awardCivicPoints(25);
       await refreshReports();
       setReportRevision((revision) => revision + 1);
     } catch (error) {
@@ -870,7 +1168,7 @@ function App() {
     setReportActionError("");
     setReportBusyId(report.id);
     try {
-      const response = await fetch(`${API_URL}/api/reports/${report.id}/status`, {
+      const response = await fetch(`${API_BASE_URL}/api/reports/${report.id}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(changes),
@@ -943,7 +1241,7 @@ function App() {
       setReportTab("worker");
       if (reports[0]) setReportResult(reports[0]);
       setReportPhoto(createSampleDrainPhoto());
-      setReportPhotoName("Avadi sample clogged drain");
+      setReportPhotoName("Tamil Nadu sample clogged drain");
       refreshReports();
       setDemoStep(3);
     } else if (demoStep === 3) {
@@ -1007,6 +1305,20 @@ function App() {
   const plannerSimulated = plannerData?.simulated_summary;
   const minElevation = zones.length ? Math.min(...zones.map((zone) => Number(zone.elevation_m)).filter(Number.isFinite)) : null;
   const drainageLoad = zones.length ? Math.min(100, Math.round(15 + rainfall * 0.42)) : null;
+  const rideCaution = (summary?.high_risk_count || 0) > 0 || rainfall >= 80;
+  const civicRank = civicPoints >= 250 ? "Street Guardian" : civicPoints >= 75 ? "Water Watcher" : "Spotter";
+  const placeDepth = placeCard?.estimated_water_depth_cm;
+  const placeVerdict = placeDepth == null
+    ? "Checking road conditions…"
+    : placeDepth >= 15
+      ? "Flooded — Avoid"
+      : placeDepth > 0
+        ? "Ankle-Deep Caution"
+        : "Safe for Bikes & Cars";
+  const placePulse = placeCard ? communityPulses[getPulseKey(placeCard)] || { clear: 0, water: 0 } : null;
+  const commuteText = language === "ta"
+    ? { home: "வீடு", work: "கல்லூரி / வேலை", flood: "வெள்ளச் சோதனை", route: "பாதுகாப்பான வழி", report: "நீர் புகார்", fix: "பகுதி சீரமைப்பு", smooth: "சாலை சீராக உள்ளது", caution: "மழை அபாயம்" }
+    : { home: "Home", work: "Work / College", flood: "Flood Check", route: "Safe Route", report: "Report Water", fix: "Fix Area", smooth: "Smooth Ride: Roads Dry", caution: "Caution: Heavy Rain Risk" };
 
   return (
     <div className={`app-shell antialiased theme-${theme}`}>
@@ -1015,13 +1327,14 @@ function App() {
           <span className="brand-mark" aria-hidden="true"><Activity size={21} strokeWidth={2.2} /></span>
           <span className="brand-copy">
             <span className="brand-title">GeoDrain <span>AI</span></span>
-            <span className="brand-subtitle">Urban Waterlogging &amp; Micro-Climate Resilience</span>
+            <span className="brand-subtitle">— Tamil Nadu Flood &amp; Road Resilience</span>
           </span>
         </a>
         <div className="topbar-actions">
           <button className="theme-toggle desktop-theme-toggle" type="button" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}<span>{theme === "dark" ? "Light" : "Dark"}</span></button>
-          <button className="pitch-demo-button" type="button" onClick={startPitchDemo}><Presentation size={15} />VISAI Pitch Demo</button>
+          <button className="pitch-demo-button" type="button" onClick={startPitchDemo}><Compass size={15} />Quick Tour</button>
           <button className="download-report-button" type="button" onClick={downloadActionReport}><Download size={15} /><span>Download Action Report</span></button>
+          <div className="civic-score-badge" title={`${civicPoints} local Civic Helper points`}><span>🌱</span><strong>{civicRank}</strong><small>{civicPoints}</small></div>
         </div>
         <div className={`connection-status status-${backendStatus}`} role="status" aria-live="polite">
           <span className="status-dot" />
@@ -1032,61 +1345,60 @@ function App() {
       </header>
 
       <nav className="location-toolbar" aria-label="Tamil Nadu locations">
-        <LocationSearch
-          id="city-search"
-          value={selectedLocation}
-          onSelect={selectLocation}
-          placeholder="Search a Tamil Nadu city or district"
-          label="Search Tamil Nadu locations"
-        />
-        <button className={`my-gps-button ${gpsStatus === "loading" ? "gps-loading" : ""}`} type="button" onClick={useMyGps} disabled={gpsStatus === "loading"}>
-          {gpsStatus === "loading" ? <LoaderCircle size={15} className="loading-icon" /> : <LocateFixed size={15} />}
-          <span>{gpsStatus === "loading" ? "Locating..." : "Use My GPS"}</span>
-        </button>
-        <button className="theme-toggle mobile-theme-toggle" type="button" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}</button>
-        {gpsMessage && <span className={`gps-message gps-${gpsStatus}`} role="status">{gpsMessage}</span>}
-        <div className="quick-locations">
-          {QUICK_LOCATIONS.map((location) => (
-            <button
-              key={location.name}
-              className={selectedLocation.name === location.name ? "quick-location-active" : ""}
-              type="button"
-              onClick={() => selectLocation(location)}
-            >{location.name === "Chennai T. Nagar" ? "Chennai" : location.name === "Avadi / Vel Tech" ? "Avadi / Vel Tech" : location.name}</button>
-          ))}
+        <div className="location-search-row">
+          <LocationSearch
+            id="city-search"
+            value={selectedLocation}
+            onSelect={selectLocation}
+            placeholder="Search any TN village, town or road..."
+            label="Search any Tamil Nadu village, town or road"
+          />
+          <button className={`my-gps-button ${gpsStatus === "loading" ? "gps-loading" : ""}`} type="button" onClick={() => useMyGps()} disabled={gpsStatus === "loading"}>
+            {gpsStatus === "loading" ? <LoaderCircle size={15} className="loading-icon" /> : <LocateFixed size={15} />}
+            <span>{gpsStatus === "loading" ? "Locating..." : "My GPS"}</span>
+          </button>
+          <button className="language-toggle" type="button" aria-label="Switch interface language" onClick={() => setLanguage((current) => current === "en" ? "ta" : "en")}>{language === "en" ? "EN / தமிழ்" : "தமிழ் / EN"}</button>
+          {gpsMessage && <span className={`gps-message gps-${gpsStatus}`} role="status">{gpsMessage}</span>}
         </div>
-        <button
-          className={`map-scan-toggle ${scanEnabled ? "map-scan-active" : ""}`}
-          type="button"
-          aria-pressed={scanEnabled}
-          onClick={() => {
-            setScanEnabled((enabled) => !enabled);
-            setPickMode(null);
-          }}
-        >
-          <Crosshair size={15} />
-          {scanEnabled ? "Click map to scan" : "Click Map to Scan Any Area"}
-        </button>
+        <div className="commute-shortcuts" aria-label="Daily commute shortcuts">
+          <div className="saved-place-chip">
+            <button type="button" title={savedPlaces.home ? `Go to ${savedPlaces.home.name}` : "Choose a Home location"} onClick={() => usePreferredPlace("home")}>🏠 {savedPlaces.home?.name || commuteText.home}</button>
+            <button className="saved-place-set" type="button" aria-label="Set Home" title="Choose or update Home" onClick={() => savePreferredPlace("home")}><MapPin size={12} /></button>
+          </div>
+          <div className="saved-place-chip">
+            <button type="button" title={savedPlaces.work ? `Go to ${savedPlaces.work.name}` : "Choose a College or Work location"} onClick={() => usePreferredPlace("work")}>🎓 {savedPlaces.work?.name || commuteText.work}</button>
+            <button className="saved-place-set" type="button" aria-label="Set College or Work" title="Choose or update College / Work" onClick={() => savePreferredPlace("work")}><MapPin size={12} /></button>
+          </div>
+          <button type="button" onClick={() => runDailyShortcut("flood")}>🌧️ {commuteText.flood}</button>
+          <button type="button" onClick={() => runDailyShortcut("safe-route")}>🧭 {commuteText.route}</button>
+          <button type="button" onClick={() => runDailyShortcut("report")}>📸 {commuteText.report}</button>
+          <button type="button" onClick={() => runDailyShortcut("fix")}>🛠️ {commuteText.fix}</button>
+          <span className={`ride-status-pill ${rideCaution ? "ride-caution" : "ride-smooth"}`} role="status">
+            {rideCaution ? "🔴" : "🟢"} {language === "ta" ? (rideCaution ? commuteText.caution : commuteText.smooth) : `Can I Ride Now? · ${rideCaution ? commuteText.caution : commuteText.smooth}`}
+          </span>
+        </div>
+        {editingCommutePlace && (
+          <div className="saved-place-picker" role="dialog" aria-label={`Set ${editingCommutePlace === "home" ? "Home" : "Work or College"} location`}>
+            <div className="saved-picker-heading"><strong>Set {editingCommutePlace === "home" ? "Home" : "Work / College"}</strong><button type="button" aria-label="Close saved place picker" onClick={() => setEditingCommutePlace("")}>×</button></div>
+            <LocationSearch
+              id={`saved-place-search-${editingCommutePlace}`}
+              value={savedPlaces[editingCommutePlace] || selectedLocation}
+              onSelect={(location) => {
+                setSavedPlaces((current) => ({ ...current, [editingCommutePlace]: location }));
+                setEditingCommutePlace("");
+              }}
+              placeholder="Search a village, town or road"
+              label={`Search ${editingCommutePlace} location`}
+            />
+            <div className="saved-picker-actions">
+              <button type="button" onClick={() => useMyGps(editingCommutePlace)}><LocateFixed size={14} />Use current location</button>
+              <button type="button" onClick={() => { setSavedPlaces((current) => ({ ...current, [editingCommutePlace]: selectedLocation })); setEditingCommutePlace(""); }}>Use map location</button>
+            </div>
+          </div>
+        )}
       </nav>
 
       <main className={`workspace ${panelOpen ? "" : "workspace-panel-collapsed"}`} id="home">
-        <nav className="navigation-rail" aria-label="Resilience tools">
-          {tools.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              className={`rail-tool ${activeTool === id ? "rail-tool-active" : ""}`}
-              aria-label={label}
-              aria-pressed={activeTool === id}
-              title={label}
-              onClick={() => setActiveTool(id)}
-            >
-              {activeTool === id && <span className="rail-active-indicator" />}
-              <Icon size={19} strokeWidth={1.8} />
-              <span>{id === "flood" ? "Flood" : id === "route" ? "Route" : id === "report" ? "Report" : "Planner"}</span>
-            </button>
-          ))}
-        </nav>
         <aside className={`sidebar ${panelOpen ? "desktop-panel-open" : "desktop-panel-closed"} ${mobileDrawerOpen ? "mobile-drawer-open" : "mobile-drawer-collapsed"}`} aria-label="Active tool panel">
           <div className="mobile-drawer-head">
             <span><strong>{selectedLocation.name}</strong><small>{prediction ? `${summary?.high_risk_count || 0} high-risk zones · ${rainfall} mm` : "City resilience controls"}</small></span>
@@ -1156,6 +1468,7 @@ function App() {
                       <p>{routeData.safe_route.avoided_risk_summary}</p>
                     </div>
                     <div className="route-source-note">Elevation-aware estimate · {routeData.source}</div>
+                    <button className="route-share-alert-button" type="button" onClick={() => shareAlert(routeEnd, routeData)}><Share2 size={13} />Share Alert</button>
                   </>
                 ) : <p className="route-empty-state">{routeStatus === "offline" ? "Routes are currently unavailable." : "Choose a start and destination to compare routes."}</p>}
               </div>
@@ -1165,7 +1478,7 @@ function App() {
             <section className="report-panel" id="report-panel" aria-label="Citizen drain report and worker tracker">
               <div className="report-panel-heading">
                 <span className="simulator-heading-icon"><ClipboardList size={16} /></span>
-                <div><h2>Drain maintenance</h2><p>Community reports · Avadi response</p></div>
+                <div><h2>Drain maintenance</h2><p>Community reports · {selectedLocation.district} response</p></div>
               </div>
               <div className="report-subtabs" role="tablist" aria-label="Drain reporting views">
                 <button className={reportTab === "citizen" ? "report-subtab-active" : ""} id="citizen-tab" role="tab" aria-selected={reportTab === "citizen"} aria-controls="citizen-report-view" type="button" onClick={() => setReportTab("citizen")}><ImagePlus size={14} />Citizen Report</button>
@@ -1318,17 +1631,18 @@ function App() {
         )}
 
         <section className={`map-panel ${scanEnabled || pickMode ? "map-pick-mode" : ""}`} aria-label="Interactive map of Tamil Nadu">
-          <MapContainer center={CAMPUS_CENTER} zoom={13} zoomControl={false} className={`leaflet-map ${mapStyle === "radar" ? "dark-radar-map" : ""}`} scrollWheelZoom>
-            <TileLayer key={mapStyle} attribution={tileAttribution} url={tileUrl} maxZoom={19} />
+          <MapContainer center={DEFAULT_MAP_CENTER} tap={false} doubleClickZoom={false} zoom={13} zoomControl={false} className={`leaflet-map ${mapStyle === "radar" ? "dark-radar-map" : ""}`} scrollWheelZoom>
+            <TileLayer key={mapStyle} attribution={tileAttribution} url={tileUrl} maxNativeZoom={isSatellite ? 16 : 17} maxZoom={19} />
             <MapBehavior
               location={selectedLocation}
               scanEnabled={scanEnabled}
               pickMode={pickMode}
               onScan={handleMapScan}
               onPick={handleMapPick}
+              onTap={handleMapTap}
               routeCoordinates={activeTool === "route" ? routeCoordinates : []}
             />
-            <RiskZones zones={activeMapZones} />
+            <RiskZones zones={activeMapZones} onZoneClick={handleZoneSelect} />
             {activeTool === "flood" && highRiskDetected && safeGround && (
               <Marker position={[safeGround.lat, safeGround.lng]} icon={safeGroundIcon} title="Nearest high-ground safe zone">
                 <Popup><div className="safe-popup"><ShieldCheck size={17} /><span><strong>Nearest High-Ground Safe Zone</strong><small>{safeGround.name} · {safeGround.elevation_m} m elevation</small></span></div></Popup>
@@ -1344,7 +1658,7 @@ function App() {
             )}
             <DrainReportMarkers reports={reports} />
             {activeTool === "flood" && selectedLocation.name === DEFAULT_LOCATION.name && (
-              <Marker position={CAMPUS_CENTER}><Popup>GeoDrain AI Demo Zone: Avadi, Chennai</Popup></Marker>
+              <Marker position={DEFAULT_MAP_CENTER}><Popup>GeoDrain AI Demo Zone: Chennai, Tamil Nadu</Popup></Marker>
             )}
           </MapContainer>
 
@@ -1367,9 +1681,9 @@ function App() {
             <article><span><MapPin size={13} />MIN NASA ELEVATION</span><strong>{minElevation === null ? "—" : `${minElevation.toFixed(1)} m`}</strong></article>
             <article><span><Waves size={13} />DRAINAGE LOAD</span><strong>{drainageLoad === null ? "—" : `${drainageLoad}%`}</strong></article>
           </div>
-          <div className={`map-attribution-note ${scanEnabled || pickMode ? "map-instruction" : ""}`}>
+          <div className={`map-attribution-note ${pickMode ? "map-instruction" : ""}`}>
             <span className="map-live-dot" />
-            {pickMode ? `Click the map to set ${pickMode === "start" ? "start" : pickMode === "destination" ? "destination" : "report location"}` : scanEnabled ? "Click inside Tamil Nadu to scan this area" : activeTool === "route" ? "Flood-aware route comparison" : activeTool === "report" ? `${reports.length} drain tickets · hazard pins on map` : activeTool === "planner" ? `${rainfall} mm · baseline vs. intervention map` : prediction ? `${rainfall} mm · ${zones.length} ${prediction.source === "Avadi reference zones" ? "Avadi zones" : "local road sectors"}` : "Loading flood scan"}
+            {pickMode ? `Click the map to set ${pickMode === "start" ? "start" : pickMode === "destination" ? "destination" : "report location"}` : activeTool === "route" ? "Flood-aware route comparison" : activeTool === "report" ? `${reports.length} drain tickets · hazard pins on map` : activeTool === "planner" ? `${rainfall} mm · baseline vs. intervention map` : prediction ? `${rainfall} mm · ${zones.length} ${prediction.location_name || "local"} zones` : "Loading flood scan"}
           </div>
           {activeTool === "flood" || activeTool === "planner" ? (
             <div className="risk-legend" aria-label="Flood risk legend"><strong>Flood risk</strong><span><i className="legend-high" />High</span><span><i className="legend-medium" />Medium</span><span><i className="legend-low" />Low</span></div>
@@ -1378,18 +1692,50 @@ function App() {
           ) : (
             <div className="report-map-legend"><span><i className="report-active-key" />Active report</span><span><i className="report-cleared-key" />Cleared</span></div>
           )}
+          <div className="map-commute-controls">
+            <button className={`rain-mode-toggle ${heavyRainTest ? "rain-mode-heavy" : ""}`} type="button" aria-pressed={heavyRainTest} onClick={toggleRainTest}>
+              {heavyRainTest ? "🌧️ Heavy Rain Test (150mm)" : "☀️ Live Weather"}
+            </button>
+            {mapHintVisible && (
+              <div className="map-first-use-hint">
+                <span>👆 Tap any road on the map to check water depth or get safe directions</span>
+                <button type="button" aria-label="Dismiss map hint" onClick={() => { setMapHintVisible(false); window.localStorage.setItem("geodrain-map-hint-dismissed", "true"); }}><X size={14} /></button>
+              </div>
+            )}
+          </div>
+          {placeCard && !mobileDrawerOpen && (
+            <article className="commuter-place-card" aria-label="Selected place and road safety">
+              <div className="commuter-place-heading">
+                <span><MapPin size={16} /><strong>{placeCard.name}</strong></span>
+                <button type="button" aria-label="Close place card" onClick={() => setPlaceCard(null)}><X size={17} /></button>
+              </div>
+              {placeCard.nearest_road_name && placeCard.nearest_road_name !== placeCard.name && <small className="place-nearest-road">Nearest scanned road: {placeCard.nearest_road_name}</small>}
+              <div className="commuter-place-metrics">
+                <div><span>NASA elevation</span><strong>{placeCard.elevation_m == null ? "Scanning…" : `${Number(placeCard.elevation_m).toFixed(1)} m`}</strong></div>
+                <div><span>Estimated water</span><strong>{placeDepth == null ? "—" : `${Number(placeDepth).toFixed(1)} cm`}</strong></div>
+              </div>
+              <div className={`place-safety-verdict ${placeDepth == null ? "place-verdict-loading" : placeDepth >= 15 ? "place-verdict-danger" : placeDepth > 0 ? "place-verdict-caution" : "place-verdict-safe"}`}>
+                <span>{placeDepth == null ? "⏳" : placeDepth >= 15 ? "🔴" : placeDepth > 0 ? "🟠" : "🟢"}</span>
+                <strong>{placeVerdict}</strong>
+                {placeCard.flood_risk_score != null && <small>{placeCard.flood_risk_score}% flood risk</small>}
+              </div>
+              <div className="place-primary-actions">
+                <button type="button" onClick={startSafeRouteToPlace}>🧭 Safe Route Here</button>
+                <button type="button" onClick={reportWaterAtPlace}>📸 Report Water</button>
+              </div>
+              <div className="community-pulse-row">
+                <span>Community pulse</span>
+                <button type="button" onClick={() => registerCommunityPulse("clear")}>👍 Road Clear <b>{placePulse?.clear || 0}</b></button>
+                <button type="button" onClick={() => registerCommunityPulse("water")}>🌊 Waterlogged <b>{placePulse?.water || 0}</b></button>
+              </div>
+              <button className="place-share-button" type="button" onClick={() => shareAlert(placeCard, routeData)}><Share2 size={14} />Share Alert</button>
+            </article>
+          )}
         </section>
       </main>
-      <nav className="mobile-tabbar" aria-label="Command center tools">
-        {tools.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" className={activeTool === id ? "mobile-tab-active" : ""} aria-pressed={activeTool === id} onClick={() => { setActiveTool(id); setMobileDrawerOpen(true); }}>
-            <Icon size={18} /><span>{id === "flood" ? "Flood Map" : id === "route" ? "Safe Route" : id === "report" ? "Report" : "Planner"}</span>
-          </button>
-        ))}
-      </nav>
       {demoStep > 0 && (
-        <aside className="pitch-demo-card" aria-live="polite" aria-label="VISAI guided demo">
-          <div className="pitch-demo-topline"><span><Presentation size={14} />VISAI PITCH DEMO</span><strong>STEP {demoStep} / 4</strong></div>
+        <aside className="pitch-demo-card" aria-live="polite" aria-label="GeoDrain quick tour">
+          <div className="pitch-demo-topline"><span><Compass size={14} />QUICK TOUR</span><strong>STEP {demoStep} / 4</strong></div>
           <h2>{[
             "",
             "Monsoon stress test",
@@ -1399,7 +1745,7 @@ function App() {
           ][demoStep]}</h2>
           <p>{[
             "",
-            "Avadi is showing a 150 mm monsoon scenario. Red zones identify streets with the highest estimated flood exposure.",
+            "Chennai is showing a 150 mm monsoon scenario. Red zones identify streets with the highest estimated flood exposure.",
             "Compare a normal drive with GeoDrain’s elevation-aware route recommendation around lower-risk terrain.",
             "Open Worker Crew Tracker to see AI-verified drain tickets, assigned teams, and clearance progress. Switch to Citizen Report to review photo verification.",
             "Drain upgrades, permeable surfaces, and tree canopy shift the simulated risk colors and reveal priority streets.",

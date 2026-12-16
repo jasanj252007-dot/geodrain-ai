@@ -55,20 +55,20 @@ def initialize_database():
             now = datetime.now(timezone.utc)
             reports = [
                 (
-                    "GD-1042", "Vel Tech Main Road", 13.1749, 80.1018,
+                    "GD-1042", "T. Nagar Bus Terminus Road, Chennai", 13.0418, 80.2341,
                     "Plastic/Garbage Clog", "Plastic and leaves covering the roadside drain inlet.",
                     "sample:blocked-drain", 1, "Blocked Storm Drain & Surface Waterlogging",
                     94.2, "CRITICAL", "REPORTED", "", now - timedelta(minutes=18),
                 ),
                 (
-                    "GD-1041", "Avadi Tank / Lake Bund Road", 13.1632, 80.0876,
+                    "GD-1041", "Palayamkottai High Ground Road, Tirunelveli", 8.7139, 77.7567,
                     "Overflowing Storm Drain", "Water is backing up near the lake bund after rainfall.",
                     "sample:overflowing-drain", 1, "Overflowing Storm Drain & Road Water",
-                    91.7, "CRITICAL", "CLEANING_IN_PROGRESS", "Avadi Rapid Drain Crew #1",
+                    91.7, "CRITICAL", "CLEANING_IN_PROGRESS", "Rapid Drain Response Crew #1",
                     now - timedelta(hours=2, minutes=12),
                 ),
                 (
-                    "GD-1040", "Kovilpadagai Main Road", 13.1601, 80.1062,
+                    "GD-1040", "Simmakkal Main Road, Madurai", 9.9252, 78.1198,
                     "Damaged Grating", "A damaged grate was replaced and the drain cleared.",
                     "sample:cleared-drain", 1, "Damaged Drain Grating",
                     88.6, "MODERATE", "CLEARED", "Desilting Unit #3",

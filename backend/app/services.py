@@ -9,8 +9,9 @@ from app.data.tamil_nadu_locations import TAMIL_NADU_PRESETS
 
 AVADI_CENTER = (13.1770, 80.0975)
 OPEN_METEO_FORECAST = "https://api.open-meteo.com/v1/forecast"
-OPEN_METEO_GEOCODING = "https://geocoding-api.open-meteo.com/v1/search"
 OPEN_METEO_ELEVATION = "https://api.open-meteo.com/v1/elevation"
+NOMINATIM_SEARCH = "https://nominatim.openstreetmap.org/search"
+NOMINATIM_REVERSE = "https://nominatim.openstreetmap.org/reverse"
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 OSRM_URL = "https://router.project-osrm.org/route/v1/driving"
 
@@ -120,21 +121,27 @@ def search_locations(query):
     remote = []
     if normalized:
         params = urllib.parse.urlencode(
-            {"name": query.strip(), "count": 8, "language": "en", "format": "json"}
+            {"q": f"{query.strip()}, Tamil Nadu, India", "format": "jsonv2", "addressdetails": 1, "limit": 8}
         )
         try:
-            payload = fetch_json(f"{OPEN_METEO_GEOCODING}?{params}", timeout=5)
-            for result in payload.get("results", []):
-                if result.get("country_code", "").upper() != "IN":
+            payload = fetch_json(
+                f"{NOMINATIM_SEARCH}?{params}",
+                timeout=6,
+                headers={"Accept-Language": "en"},
+            )
+            for result in payload:
+                address = result.get("address", {})
+                if address.get("state", "").casefold() not in ("tamil nadu", "tamilnadu", "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u0ba8\u0bbe\u0b9f\u0bc1"):
                     continue
+                name = result.get("name") or result.get("display_name", "Tamil Nadu place").split(",")[0]
                 remote.append(
                     {
-                        "name": result.get("name", "Unknown place"),
-                        "district": result.get("admin2") or result.get("admin1") or "Tamil Nadu",
-                        "lat": result.get("latitude"),
-                        "lng": result.get("longitude"),
+                        "name": name,
+                        "district": address.get("state_district") or address.get("county") or "Tamil Nadu",
+                        "lat": float(result["lat"]),
+                        "lng": float(result["lon"]),
                         "source": "geocoding",
-                        "admin1": result.get("admin1", ""),
+                        "admin1": address.get("state", ""),
                     }
                 )
         except (OSError, ValueError, KeyError, TypeError):
@@ -151,6 +158,56 @@ def search_locations(query):
         seen.add(key)
         unique.append({key: value for key, value in result.items() if key != "admin1"})
     return unique[:12]
+
+
+def reverse_location(lat, lng):
+    params = urllib.parse.urlencode(
+        {"lat": f"{lat:.6f}", "lon": f"{lng:.6f}", "format": "jsonv2", "addressdetails": 1}
+    )
+    try:
+        payload = fetch_json(
+            f"{NOMINATIM_REVERSE}?{params}",
+            timeout=6,
+            headers={"Accept-Language": "en"},
+        )
+        address = payload.get("address", {})
+        state = address.get("state", "")
+        if state and state.casefold() not in ("tamil nadu", "tamilnadu", "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u0ba8\u0bbe\u0b9f\u0bc1") and not (8.0 <= lat <= 13.7 and 76.2 <= lng <= 80.5):
+            return {
+                "name": "Outside Tamil Nadu coverage",
+                "district": state or "Tamil Nadu",
+                "lat": lat,
+                "lng": lng,
+                "source": "OpenStreetMap Nominatim",
+            }
+        name = (
+            address.get("road")
+            or address.get("pedestrian")
+            or address.get("neighbourhood")
+            or address.get("suburb")
+            or address.get("village")
+            or address.get("town")
+            or address.get("city")
+            or payload.get("name")
+            or "Tamil Nadu location"
+        )
+        district = address.get("state_district") or address.get("county") or address.get("city_district") or "Tamil Nadu"
+        locality = address.get("village") or address.get("town") or address.get("city")
+        if locality and locality.casefold() != str(name).casefold():
+            name = f"{name}, {locality}"
+        return {"name": name, "district": district, "lat": lat, "lng": lng, "source": "OpenStreetMap Nominatim"}
+    except (OSError, ValueError, KeyError, TypeError):
+        nearest = min(
+            TAMIL_NADU_PRESETS,
+            key=lambda place: haversine_km((lat, lng), (place["lat"], place["lng"])),
+        )
+        return {
+            "name": f"Near {nearest['name']}",
+            "district": nearest["district"],
+            "lat": lat,
+            "lng": lng,
+            "source": "nearest Tamil Nadu place fallback",
+        }
 
 
 def get_elevations(points):
@@ -480,7 +537,7 @@ def _apply_route_savings(normal, safe, rainfall_mm, dry_bypass=False):
         avoided = max(1, avoided)
     safe["flooded_segments_avoided"] = avoided
     if dry_bypass and rainfall_mm >= 50:
-        safe["avoided_risk_summary"] = f"Dry High-Elevation Bypass • Avoided {avoided} flooded stretches"
+        safe["avoided_risk_summary"] = f"Dry High-Elevation Bypass \u2022 Avoided {avoided} flooded stretches"
     elif safe["water_depth_saved_cm"] > 0:
         safe["avoided_risk_summary"] = f"Lower estimated water depth by {safe['water_depth_saved_cm']} cm across {avoided} flooded stretches"
     else:
