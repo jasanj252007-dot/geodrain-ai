@@ -3,6 +3,8 @@ import L from "leaflet";
 import {
   MapContainer,
   Marker,
+  Circle,
+  Polyline,
   Popup,
   TileLayer,
   useMap,
@@ -14,10 +16,14 @@ import {
   Check,
   CircleHelp,
   CloudRain,
+  CloudSun,
   Compass,
+  Droplets,
+  LoaderCircle,
   Layers3,
   MapPin,
   Route,
+  Thermometer,
   Waves,
   WifiOff,
 } from "lucide-react";
@@ -64,6 +70,22 @@ const tools = [
   },
 ];
 
+const rainfallPresets = [
+  { label: "Light (20mm)", value: 20 },
+  { label: "Heavy (80mm)", value: 80 },
+  { label: "Cyclone (160mm)", value: 160 },
+];
+
+const riskColors = {
+  HIGH: "#d84b45",
+  MEDIUM: "#d99a22",
+  LOW: "#27845b",
+};
+
+function formatWeatherValue(value, unit, decimals = 0) {
+  return Number.isFinite(value) ? `${Number(value).toFixed(decimals)}${unit}` : "—";
+}
+
 function RecenterMap({ request }) {
   const map = useMap();
 
@@ -76,10 +98,61 @@ function RecenterMap({ request }) {
   return null;
 }
 
+function RiskZones({ zones }) {
+  if (zones.length === 0) return null;
+
+  return (
+    <>
+      {zones.length > 1 && (
+        <Polyline
+          positions={zones.map((zone) => [zone.lat, zone.lng])}
+          pathOptions={{ color: "#496b59", weight: 2, opacity: 0.48, dashArray: "5 7" }}
+          interactive={false}
+        />
+      )}
+      {zones.map((zone) => {
+        const color = riskColors[zone.risk_level] || riskColors.LOW;
+        return (
+          <Circle
+            key={zone.name}
+            center={[zone.lat, zone.lng]}
+            radius={130}
+            pathOptions={{ color, fillColor: color, fillOpacity: 0.24, weight: 2 }}
+          >
+            <Popup>
+              <div className="zone-popup">
+                <div className="zone-popup-heading">
+                  <span className="zone-risk-dot" style={{ backgroundColor: color }} />
+                  <strong>{zone.name}</strong>
+                </div>
+                <div className={`zone-popup-score zone-score-${zone.risk_level.toLowerCase()}`}>
+                  <span>{zone.risk_level} RISK</span>
+                  <strong>{zone.flood_risk_score}%</strong>
+                </div>
+                <div className="zone-popup-grid">
+                  <span>Elevation<strong>{zone.elevation_m} m</strong></span>
+                  <span>Water depth<strong>{zone.estimated_water_depth_cm} cm</strong></span>
+                  <span>Green cover<strong>{Math.round(zone.green_cover_ratio * 100)}%</strong></span>
+                  <span>Heat island<strong>{zone.heat_island_score}/100</strong></span>
+                </div>
+              </div>
+            </Popup>
+          </Circle>
+        );
+      })}
+    </>
+  );
+}
+
 function App() {
   const [backendStatus, setBackendStatus] = useState("checking");
   const [mapStyle, setMapStyle] = useState("street");
   const [recenterRequest, setRecenterRequest] = useState(0);
+  const [rainfall, setRainfall] = useState(50);
+  const [prediction, setPrediction] = useState(null);
+  const [predictionStatus, setPredictionStatus] = useState("loading");
+  const [weather, setWeather] = useState(null);
+  const [weatherStatus, setWeatherStatus] = useState("idle");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -99,6 +172,50 @@ function App() {
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => {
+      setPredictionStatus("loading");
+      fetch(`${API_URL}/api/flood/predict?rainfall_mm=${rainfall}`, {
+        signal: controller.signal,
+      })
+        .then((response) => {
+          if (!response.ok) throw new Error("Risk prediction failed");
+          return response.json();
+        })
+        .then((data) => {
+          setPrediction(data);
+          setPredictionStatus("ready");
+        })
+        .catch((error) => {
+          if (error.name !== "AbortError") setPredictionStatus("offline");
+        });
+    }, 140);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [rainfall]);
+
+  async function fetchWeather() {
+    setWeatherStatus("loading");
+    try {
+      const response = await fetch(`${API_URL}/api/weather/live`);
+      if (!response.ok) throw new Error("Weather request failed");
+      const data = await response.json();
+      setWeather(data);
+      setWeatherStatus(data.weather_status === "LIVE" ? "live" : "offline");
+    } catch {
+      setWeather({
+        temperature_c: null,
+        rain_mm: null,
+        humidity_percent: null,
+      });
+      setWeatherStatus("offline");
+    }
+  }
+
   const isSatellite = mapStyle === "satellite";
   const tileUrl = isSatellite
     ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
@@ -106,6 +223,8 @@ function App() {
   const tileAttribution = isSatellite
     ? 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'
     : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  const zones = prediction?.zones || [];
+  const summary = prediction?.summary;
 
   return (
     <div className="app-shell antialiased">
@@ -164,17 +283,133 @@ function App() {
             <span>04</span>
           </div>
           <div className="tool-list">
-            {tools.map(({ number, label, description, icon: Icon }) => (
-              <article className="tool-item" key={number}>
-                <span className="tool-icon"><Icon size={18} strokeWidth={1.8} /></span>
-                <span className="tool-copy">
-                  <span className="tool-name">{label}</span>
-                  <span className="tool-description">{description}</span>
-                </span>
-                <span className="coming-label">Coming in<br />Next Steps</span>
-              </article>
-            ))}
+            {tools.map(({ number, label, description, icon: Icon }) =>
+              number === "01" ? (
+                <button
+                  className="tool-item tool-button tool-active"
+                  key={number}
+                  type="button"
+                  aria-controls="simulator-panel"
+                  aria-expanded="true"
+                  onClick={() => document.getElementById("simulator-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" })}
+                >
+                  <span className="tool-icon"><Icon size={18} strokeWidth={1.8} /></span>
+                  <span className="tool-copy">
+                    <span className="tool-name">{label}</span>
+                    <span className="tool-description">{description}</span>
+                  </span>
+                  <span className="active-label">ACTIVE</span>
+                </button>
+              ) : (
+                <article className="tool-item" key={number}>
+                  <span className="tool-icon"><Icon size={18} strokeWidth={1.8} /></span>
+                  <span className="tool-copy">
+                    <span className="tool-name">{label}</span>
+                    <span className="tool-description">{description}</span>
+                  </span>
+                  <span className="coming-label">Coming in<br />Next Steps</span>
+                </article>
+              ),
+            )}
           </div>
+
+          <section className="simulator-panel" id="simulator-panel" aria-label="Flood risk simulator">
+            <div className="simulator-section-heading">
+              <span className="simulator-heading-icon"><CloudSun size={16} /></span>
+              <div>
+                <h2>Live Avadi weather</h2>
+                <p>Current local conditions</p>
+              </div>
+            </div>
+            <button
+              className="weather-fetch-button"
+              type="button"
+              onClick={fetchWeather}
+              disabled={weatherStatus === "loading"}
+            >
+              {weatherStatus === "loading" ? (
+                <LoaderCircle size={15} className="loading-icon" />
+              ) : (
+                <CloudSun size={15} />
+              )}
+              {weatherStatus === "loading" ? "Fetching weather..." : "Fetch Live Avadi Weather"}
+            </button>
+            <div className="weather-metrics" aria-live="polite">
+              <div className="weather-metric">
+                <Thermometer size={14} />
+                <span>Temperature</span>
+                <strong>{formatWeatherValue(weather?.temperature_c, "°C", 1)}</strong>
+              </div>
+              <div className="weather-metric">
+                <CloudRain size={14} />
+                <span>Rainfall</span>
+                <strong>{formatWeatherValue(weather?.rain_mm, " mm", 1)}</strong>
+              </div>
+              <div className="weather-metric">
+                <Droplets size={14} />
+                <span>Humidity</span>
+                <strong>{formatWeatherValue(weather?.humidity_percent, "%")}</strong>
+              </div>
+            </div>
+            <p className={`weather-note weather-${weatherStatus}`} role="status">
+              {weatherStatus === "live"
+                ? "Live data from Open-Meteo"
+                : weatherStatus === "offline"
+                  ? "Live weather is currently unavailable"
+                  : "Fetch current conditions when needed"}
+            </p>
+
+            <div className="simulator-divider" />
+            <div className="rainfall-heading">
+              <div>
+                <h2>Rainfall simulator</h2>
+                <p>Adjust rainfall to update zone risk</p>
+              </div>
+              <strong>{rainfall}<span> mm</span></strong>
+            </div>
+            <label className="visually-hidden" htmlFor="rainfall-slider">Simulated rainfall in millimeters</label>
+            <input
+              id="rainfall-slider"
+              className="rainfall-slider"
+              type="range"
+              min="0"
+              max="200"
+              step="1"
+              value={rainfall}
+              onChange={(event) => setRainfall(Number(event.target.value))}
+            />
+            <div className="slider-scale"><span>0 mm</span><span>200 mm</span></div>
+            <div className="rainfall-presets" aria-label="Rainfall presets">
+              {rainfallPresets.map((preset) => (
+                <button
+                  className={rainfall === preset.value ? "preset-active" : ""}
+                  key={preset.value}
+                  type="button"
+                  aria-pressed={rainfall === preset.value}
+                  onClick={() => setRainfall(preset.value)}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="risk-summary-card" aria-live="polite">
+              <div className="risk-summary-title">
+                <span>Zone risk summary</span>
+                {predictionStatus === "loading" && <LoaderCircle size={13} className="loading-icon" />}
+                {predictionStatus === "offline" && <span className="risk-error">Unavailable</span>}
+              </div>
+              <div className="risk-counts">
+                <div className="risk-count risk-high"><strong>{summary?.high_risk_count ?? "—"}</strong><span>High</span></div>
+                <div className="risk-count risk-medium"><strong>{summary?.medium_risk_count ?? "—"}</strong><span>Medium</span></div>
+                <div className="risk-count risk-low"><strong>{summary?.low_risk_count ?? "—"}</strong><span>Safe</span></div>
+              </div>
+              <div className="average-risk">
+                <span>Average flood risk</span>
+                <strong>{summary ? `${summary.avg_risk_score}%` : "—"}</strong>
+              </div>
+            </div>
+          </section>
 
           <div className="sidebar-spacer" />
           <button
@@ -207,6 +442,7 @@ function App() {
               maxZoom={19}
             />
             <RecenterMap request={recenterRequest} />
+            <RiskZones zones={zones} />
             <Marker position={CAMPUS_CENTER}>
               <Popup>GeoDrain AI Demo Zone: Avadi, Chennai</Popup>
             </Marker>
@@ -244,7 +480,14 @@ function App() {
 
           <div className="map-attribution-note">
             <span className="map-live-dot" />
-            Demo zone selected
+            {prediction ? `${rainfall} mm scenario · ${zones.length} zones` : "Loading zone risk"}
+          </div>
+
+          <div className="risk-legend" aria-label="Flood risk legend">
+            <strong>Flood risk</strong>
+            <span><i className="legend-high" />High</span>
+            <span><i className="legend-medium" />Medium</span>
+            <span><i className="legend-low" />Low</span>
           </div>
         </section>
       </main>
