@@ -3051,3 +3051,62 @@ button {
   background: #FFFBEB;
   border-color: #334155;
 }
+
+/* Premium Deep Navy frame override (visual-only) */
+.brand-title span { color: #38BDF8; }
+.theme-light .topbar,
+.theme-light .location-toolbar,
+.theme-light .sidebar,
+.theme-light .active-panel-header,
+.theme-light .saved-place-picker,
+.theme-dark .topbar,
+.theme-dark .location-toolbar,
+.theme-dark .sidebar,
+.theme-dark .active-panel-header,
+.theme-dark .saved-place-picker { background: #0F172A; border-color: #334155; }
+.theme-light .topbar .theme-toggle,
+.theme-light .topbar .pitch-demo-button,
+.theme-light .topbar .download-report-button,
+.theme-light .location-toolbar .my-gps-button,
+.theme-light .location-toolbar .language-toggle,
+.theme-dark .topbar .theme-toggle,
+.theme-dark .topbar .pitch-demo-button,
+.theme-dark .topbar .download-report-button,
+.theme-dark .location-toolbar .my-gps-button,
+.theme-dark .location-toolbar .language-toggle,
+.theme-light .sidebar .panel-collapse-button,
+.theme-light .sidebar .simulator-heading-icon,
+.theme-light .sidebar .location-icon,
+.theme-light .sidebar .location-panel-icon,
+.theme-light .sidebar .saved-place-set,
+.theme-dark .sidebar .panel-collapse-button,
+.theme-dark .sidebar .simulator-heading-icon,
+.theme-dark .sidebar .location-icon,
+.theme-dark .sidebar .location-panel-icon,
+.theme-dark .sidebar .saved-place-set { color: #F8FAFC; background: #1E293B; border: 1px solid #334155; border-radius: 8px; }
+.theme-light .topbar .theme-toggle:hover,
+.theme-light .topbar .pitch-demo-button:hover,
+.theme-light .topbar .download-report-button:hover,
+.theme-light .location-toolbar .my-gps-button:hover,
+.theme-dark .topbar .theme-toggle:hover,
+.theme-dark .topbar .pitch-demo-button:hover,
+.theme-dark .topbar .download-report-button:hover,
+.theme-dark .location-toolbar .my-gps-button:hover,
+.theme-light .sidebar .panel-collapse-button:hover,
+.theme-light .sidebar .simulator-heading-icon:hover,
+.theme-dark .sidebar .panel-collapse-button:hover,
+.theme-dark .sidebar .simulator-heading-icon:hover { background: #243449; border-color: #38BDF8; color: #FFFFFF; }
+.theme-light .sidebar .submit-report-button,
+.theme-light .sidebar .smart-plan-button,
+.theme-light .sidebar .advance-ticket-button:not(:disabled),
+.theme-dark .sidebar .submit-report-button,
+.theme-dark .sidebar .smart-plan-button,
+.theme-dark .sidebar .advance-ticket-button:not(:disabled) { color: #FFFFFF; background: #2563EB; border: 1px solid #38BDF8; border-radius: 8px; }
+.theme-light .telemetry-strip article,
+.theme-dark .telemetry-strip article { background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 8px; box-shadow: 0 5px 14px rgba(15,23,42,.14); opacity: 1; }
+.theme-light .telemetry-strip article > span,
+.theme-dark .telemetry-strip article > span { color: #334155; }
+.theme-light .telemetry-strip strong,
+.theme-dark .telemetry-strip strong { color: #0F172A; font-weight: 700; }
+.theme-light .telemetry-strip article svg,
+.theme-dark .telemetry-strip article svg { color: #2563EB; }
