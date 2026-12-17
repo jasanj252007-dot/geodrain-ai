@@ -3110,3 +3110,98 @@ button {
 .theme-dark .telemetry-strip strong { color: #0F172A; font-weight: 700; }
 .theme-light .telemetry-strip article svg,
 .theme-dark .telemetry-strip article svg { color: #2563EB; }
+
+/* First-visit 3-card welcome tour */
+ .welcome-tour-backdrop {
+  position: fixed;
+  z-index: 1240;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(15, 23, 42, 0.48);
+ }
+.welcome-tour-card {
+  position: relative;
+  z-index: 1250;
+  width: min(400px, calc(100vw - 36px));
+  padding: 16px;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  color: #F8FAFC;
+  background: #0F172A;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.28);
+}
+.welcome-tour-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #38BDF8;
+  font-size: 10px;
+  font-weight: 700;
+}
+.welcome-tour-topline strong {
+  color: #94A3B8;
+  font-size: 10px;
+}
+.welcome-tour-card h2 {
+  margin: 10px 0 5px;
+  color: #F8FAFC;
+  font-size: 18px;
+  font-weight: 700;
+}
+.welcome-tour-card p {
+  margin: 0;
+  color: #CBD5E1;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.welcome-tour-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.welcome-tour-actions button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.welcome-tour-skip {
+  border: 1px solid #334155;
+  color: #CBD5E1;
+  background: #1E293B;
+}
+.welcome-tour-next {
+  border: 1px solid #38BDF8;
+  color: #FFFFFF;
+  background: #2563EB;
+}
+.civic-score-badge {
+  min-height: 28px;
+  max-width: 112px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.civic-score-badge strong,
+.civic-score-badge small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 768px) {
+  .welcome-tour-backdrop {
+    align-items: center;
+    padding: 12px;
+  }
+  .welcome-tour-card {
+    width: min(400px, calc(100vw - 24px));
+  }
+  .welcome-tour-actions button {
+    min-width: 88px;
+    min-height: 44px;
+  }
+}

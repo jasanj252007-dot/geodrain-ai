@@ -72,7 +72,7 @@ const QUICK_LOCATIONS = [
 const DEFAULT_MAP_CENTER = [DEFAULT_LOCATION.lat, DEFAULT_LOCATION.lng];
 const riskColors = { HIGH: "#d84b45", MEDIUM: "#d99a22", LOW: "#27845b" };
 const tools = [
-  { id: "flood", number: "01", label: "Flood Risk Simulator", description: "Rainfall and local flood exposure", icon: CloudRain },
+  { id: "flood", number: "01", label: "Rain & Flood Check", description: "Rainfall and local flood exposure", icon: CloudRain },
   { id: "route", number: "02", label: "Safe Route Finder", description: "Compare road and flood risk", icon: Route },
   { id: "report", number: "03", label: "Report Blocked Drain", description: "Flag an issue for the community", icon: Waves },
   { id: "planner", number: "04", label: "City Planner Mode", description: "Review resilience priorities", icon: Building2 },
@@ -82,6 +82,55 @@ const rainfallPresets = [
   { label: "Heavy (80mm)", value: 80 },
   { label: "Cyclone (160mm)", value: 160 },
 ];
+
+const UI_TEXT = {
+  en: {
+    home: "Home",
+    work: "Work / College",
+    flood: "Flood Check",
+    route: "Safe Route",
+    report: "Report Water",
+    fix: "Fix Area",
+    dry: "Road Status: Clear / Dry",
+    risk: "Road Status: Risk",
+    search: "Search any TN village, town or road...",
+    gps: "My GPS",
+    quickTour: "Quick Tour",
+    toolFlood: "Rain & Flood Check",
+    toolRoute: "Safe Route Finder",
+    toolReport: "Report Blocked Drain",
+    toolPlanner: "City Planner Mode",
+    checkWeather: "Check Live Weather",
+    checkingWeather: "Checking weather...",
+    liveRain: "Live Rain",
+    floodProne: "Flood-Prone Areas",
+    lowestGround: "Lowest Ground",
+    drainStatus: "Drain Status",
+  },
+  ta: {
+    home: "வீடு",
+    work: "வேலை / கல்லூரி",
+    flood: "வெள்ளச் சோதனை",
+    route: "பாதுகாப்பான வழி",
+    report: "நீர் புகார்",
+    fix: "பகுதி பழுது",
+    dry: "சாலை நிலை: தெளிவாக / உலர்ந்தது",
+    risk: "சாலை நிலை: மழை அபாயம்",
+    search: "தமிழ்நாட்டின் கிராமம், நகரம் அல்லது தெருவைத் தேடுங்கள்...",
+    gps: "என் GPS",
+    quickTour: "விரைவு வழிகாட்டி",
+    toolFlood: "மழை & வெள்ளச் சோதனை",
+    toolRoute: "பாதுகாப்பான வழி",
+    toolReport: "குடிநீர் / வடிகால் புகார்",
+    toolPlanner: "நகர திட்டமிடல்",
+    checkWeather: "நேரடி வானிலை சரிபார்",
+    checkingWeather: "வானிலை சரிபார்க்கிறது...",
+    liveRain: "நேரடி மழை",
+    floodProne: "வெள்ளம் அதிகம் உள்ள பகுதிகள்",
+    lowestGround: "மிகக் குறைந்த தரை",
+    drainStatus: "வடிகால் நிலை",
+  },
+};
 const ISSUE_TYPES = [
   "Plastic/Garbage Clog",
   "Overflowing Storm Drain",
@@ -603,10 +652,11 @@ function App() {
   const [plannerStatus, setPlannerStatus] = useState("idle");
   const [plannerError, setPlannerError] = useState("");
   const [demoStep, setDemoStep] = useState(0);
+  const [welcomeCard, setWelcomeCard] = useState(() => readLocalValue("geodrain-welcome-seen", false) ? 0 : 1);
   const [gpsStatus, setGpsStatus] = useState("idle");
   const [gpsMessage, setGpsMessage] = useState("");
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [language, setLanguage] = useState("en");
+  const [language, setLanguage] = useState(() => window.localStorage.getItem("geodrain-language") === "ta" ? "ta" : "en");
   const [savedPlaces, setSavedPlaces] = useState(() => {
     const raw = readLocalValue("geodrain-commute-places", {});
     const cleaned = {};
@@ -770,6 +820,11 @@ function App() {
   useEffect(() => {
     refreshReports();
   }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+    window.localStorage.setItem("geodrain-language", language);
+  }, [language]);
 
   useEffect(() => {
     const themeColor = document.querySelector('meta[name="theme-color"]');
@@ -1230,7 +1285,17 @@ function App() {
     });
   }
 
+  function finishWelcome() {
+    window.localStorage.setItem("geodrain-welcome-seen", "true");
+    setWelcomeCard(0);
+  }
+
+  function openWelcomeTour() {
+    setWelcomeCard(1);
+  }
+
   function startPitchDemo() {
+    setWelcomeCard(0);
     setDemoStep(1);
     setSelectedLocation(DEFAULT_LOCATION);
     setReportLocation(DEFAULT_LOCATION);
@@ -1317,7 +1382,7 @@ function App() {
   const minElevation = zones.length ? Math.min(...zones.map((zone) => Number(zone.elevation_m)).filter(Number.isFinite)) : null;
   const drainageLoad = zones.length ? Math.min(100, Math.round(15 + rainfall * 0.42)) : null;
   const rideCaution = (summary?.high_risk_count || 0) > 0 || rainfall >= 80;
-  const civicRank = civicPoints >= 250 ? "Street Guardian" : civicPoints >= 75 ? "Water Watcher" : "Spotter";
+  const civicRank = civicPoints >= 250 ? "Guardian" : civicPoints >= 75 ? "Watcher" : "Spotter";
   const placeDepth = placeCard?.estimated_water_depth_cm;
   const placeVerdict = placeDepth == null
     ? "Checking road conditions…"
@@ -1327,9 +1392,17 @@ function App() {
         ? "Ankle-Deep Caution"
         : "Safe for Bikes & Cars";
   const placePulse = placeCard ? communityPulses[getPulseKey(placeCard)] || { clear: 0, water: 0 } : null;
-  const commuteText = language === "ta"
-    ? { home: "வீடு", work: "கல்லூரி / வேலை", flood: "வெள்ளச் சோதனை", route: "பாதுகாப்பான வழி", report: "நீர் புகார்", fix: "பகுதி சீரமைப்பு", smooth: "சாலை சீராக உள்ளது", caution: "மழை அபாயம்" }
-    : { home: "Home", work: "Work / College", flood: "Flood Check", route: "Safe Route", report: "Report Water", fix: "Fix Area", smooth: "Smooth Ride: Roads Dry", caution: "Caution: Heavy Rain Risk" };
+  const uiText = UI_TEXT[language];
+  const commuteText = {
+    home: language === "ta" ? "வீடு" : "Home",
+    work: uiText.work,
+    flood: uiText.flood,
+    route: uiText.route,
+    report: uiText.report,
+    fix: uiText.fix,
+    smooth: uiText.dry,
+    caution: uiText.risk,
+  };
   const backendStatusText = backendStatus === "connected"
     ? "Live • Connected"
     : backendStatus === "offline"
@@ -1364,7 +1437,7 @@ function App() {
         </div>
         <div className="topbar-actions">
           <button className="theme-toggle desktop-theme-toggle" type="button" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}<span>{theme === "dark" ? "Light" : "Dark"}</span></button>
-          <button className="pitch-demo-button" type="button" onClick={startPitchDemo}><Compass size={15} />Quick Tour</button>
+          <button className="pitch-demo-button" type="button" onClick={openWelcomeTour}><Compass size={15} />{uiText.quickTour}</button>
           <button className="download-report-button" type="button" onClick={downloadActionReport}><Download size={15} /><span>Download Action Report</span></button>
           <div className="civic-score-badge" title={`${civicPoints} local Civic Helper points`}><span>🌱</span><strong>{civicRank}</strong><small>{civicPoints}</small></div>
         </div>
@@ -1382,12 +1455,12 @@ function App() {
             id="city-search"
             value={selectedLocation}
             onSelect={selectLocation}
-            placeholder="Search any TN village, town or road..."
+            placeholder={uiText.search}
             label="Search any Tamil Nadu village, town or road"
           />
           <button className={`my-gps-button ${gpsStatus === "loading" ? "gps-loading" : ""}`} type="button" onClick={() => useMyGps()} disabled={gpsStatus === "loading"}>
             {gpsStatus === "loading" ? <LoaderCircle size={15} className="loading-icon" /> : <LocateFixed size={15} />}
-            <span>{gpsStatus === "loading" ? "Locating..." : "My GPS"}</span>
+            <span>{gpsStatus === "loading" ? (language === "ta" ? "கண்டறிகிறது..." : "Locating...") : uiText.gps}</span>
           </button>
           <button className="language-toggle" type="button" aria-label="Switch interface language" onClick={() => setLanguage((current) => current === "en" ? "ta" : "en")}>{language === "en" ? "EN / தமிழ்" : "தமிழ் / EN"}</button>
           {gpsMessage && <span className={`gps-message gps-${gpsStatus}`} role="status">{gpsMessage}</span>}
@@ -1406,7 +1479,7 @@ function App() {
           <button type="button" onClick={() => runDailyShortcut("report")}>📸 {commuteText.report}</button>
           <button type="button" onClick={() => runDailyShortcut("fix")}>🛠️ {commuteText.fix}</button>
           <span className={`ride-status-pill ${rideCaution ? "ride-caution" : "ride-smooth"}`} role="status">
-            {rideCaution ? "🔴" : "🟢"} {language === "ta" ? (rideCaution ? commuteText.caution : commuteText.smooth) : `Can I Ride Now? · ${rideCaution ? commuteText.caution : commuteText.smooth}`}
+            {rideCaution ? "🔴" : "🟢"} {rideCaution ? uiText.risk : uiText.dry}
           </span>
         </div>
         {editingCommutePlace && (
@@ -1437,7 +1510,7 @@ function App() {
             <button type="button" aria-label={mobileDrawerOpen ? "Collapse control drawer" : "Expand control drawer"} onClick={() => setMobileDrawerOpen((open) => !open)}>{mobileDrawerOpen ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</button>
           </div>
           <div className="active-panel-header">
-            <span><small>{selectedLocation.district || "Tamil Nadu"} · Tamil Nadu</small><strong>{activeToolConfig?.label}</strong></span>
+            <span><small>{selectedLocation.district || "Tamil Nadu"} · Tamil Nadu</small><strong>{activeTool === "flood" ? uiText.toolFlood : activeTool === "route" ? uiText.toolRoute : activeTool === "report" ? uiText.toolReport : uiText.toolPlanner}</strong></span>
             <button className="panel-collapse-button" type="button" aria-label={panelOpen ? "Collapse tool panel" : "Expand tool panel"} title={panelOpen ? "Collapse panel" : "Expand panel"} onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? "«" : "»"}</button>
           </div>
 
@@ -1449,7 +1522,7 @@ function App() {
               </div>
               <button className="weather-fetch-button" type="button" onClick={fetchWeather} disabled={weatherStatus === "loading"}>
                 {weatherStatus === "loading" ? <LoaderCircle size={15} className="loading-icon" /> : <CloudSun size={15} />}
-                {weatherStatus === "loading" ? "Fetching weather..." : "Fetch Live Weather"}
+                {weatherStatus === "loading" ? uiText.checkingWeather : uiText.checkWeather}
               </button>
               <div className="weather-metrics" aria-live="polite">
                 <div className="weather-metric"><Thermometer size={14} /><span>Temperature</span><strong>{formatWeatherValue(weather?.temperature_c, "°C", 1)}</strong></div>
@@ -1708,10 +1781,10 @@ function App() {
             </div>
           </div>
           <div className="telemetry-strip" aria-label="Live area telemetry">
-            <article><span><CloudRain size={13} />LIVE RAIN &amp; HUMIDITY</span><strong>{formatWeatherValue(weather?.rain_mm, " mm", 1)} <small>· {formatWeatherValue(weather?.humidity_percent, "%")}</small></strong></article>
-            <article><span><Activity size={13} />HIGH-RISK ZONES</span><strong>{summary?.high_risk_count ?? "—"}</strong></article>
-            <article><span><MapPin size={13} />MIN NASA ELEVATION</span><strong>{minElevation === null ? "—" : `${minElevation.toFixed(1)} m`}</strong></article>
-            <article><span><Waves size={13} />DRAINAGE LOAD</span><strong>{drainageLoad === null ? "—" : `${drainageLoad}%`}</strong></article>
+            <article><span><CloudRain size={13} />{uiText.liveRain}</span><strong>{formatWeatherValue(weather?.rain_mm, " mm", 1)} <small>· {formatWeatherValue(weather?.humidity_percent, "%")}</small></strong></article>
+            <article><span><Activity size={13} />{uiText.floodProne}</span><strong>{summary?.high_risk_count ?? "—"}</strong></article>
+            <article><span><MapPin size={13} />{uiText.lowestGround}</span><strong>{minElevation === null ? "—" : `${minElevation.toFixed(1)} m`}</strong></article>
+            <article><span><Waves size={13} />{uiText.drainStatus}</span><strong>{drainageLoad === null ? "—" : `${drainageLoad}%`}</strong></article>
           </div>
           <div className={`map-attribution-note ${pickMode ? "map-instruction" : ""}`}>
             <span className="map-live-dot" />
@@ -1765,9 +1838,49 @@ function App() {
           )}
         </section>
       </main>
+      {welcomeCard > 0 && (
+        <div className="welcome-tour-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) finishWelcome(); }}>
+        <aside className="welcome-tour-card" aria-live="polite" aria-label="GeoDrain welcome tour">
+          <div className="welcome-tour-topline">
+            <span>{language === "ta" ? "விரைவு தொடக்கம்" : "QUICK START"}</span>
+            <strong>{welcomeCard} / 3</strong>
+          </div>
+          <h2>{language === "ta" ? [
+            "",
+            "எந்தத் தெருவையும் சோதிக்கவும்",
+            "பாதுகாப்பான வழியைத் தேர்க",
+            "உங்கள் பகுதியில் உதவுங்கள்",
+          ][welcomeCard] : [
+            "",
+            "Check any road",
+            "Find a safer route",
+            "Help your neighborhood",
+          ][welcomeCard]}</h2>
+          <p>{language === "ta" ? [
+            "",
+            "ஒரு தெருவைத் தேடுங்கள் அல்லது தட்டினால் மழை மற்றும் வெள்ள ஆபத்தைப் பார்க்கலாம்.",
+            "வெள்ளத்தில் மூழ்கிய பகுதிகளைத் தவிர்க்க பாதுகாப்பான வழியைப் பயன்படுத்துங்கள்.",
+            "மழை நீர் தேக்கம் அல்லது அடைபட்ட வடிகால்களை உடனே புகார் செய்யுங்கள்.",
+          ][welcomeCard] : [
+            "",
+            "Search or tap a street to see rain and flood risk.",
+            "Use Safe Route to avoid waterlogged areas.",
+            "Report waterlogging or blocked drains quickly.",
+          ][welcomeCard]}</p>
+          <div className="welcome-tour-actions">
+            <button type="button" className="welcome-tour-skip" onClick={finishWelcome}>{language === "ta" ? "தவிர்" : "Skip"}</button>
+            {welcomeCard < 3 ? (
+              <button type="button" className="welcome-tour-next" onClick={() => setWelcomeCard((card) => card + 1)}>{language === "ta" ? "அடுத்து" : "Next"}</button>
+            ) : (
+              <button type="button" className="welcome-tour-next" onClick={finishWelcome}>{language === "ta" ? "சரி" : "Got it"}</button>
+            )}
+          </div>
+        </aside>
+        </div>
+      )}
       {demoStep > 0 && (
         <aside className="pitch-demo-card" aria-live="polite" aria-label="GeoDrain quick tour">
-          <div className="pitch-demo-topline"><span><Compass size={14} />QUICK TOUR</span><strong>STEP {demoStep} / 4</strong></div>
+          <div className="pitch-demo-topline"><span><Compass size={14} />{language === "ta" ? "விரைவு வழிகாட்டி" : "QUICK TOUR"}</span><strong>{language === "ta" ? "அடி" : "STEP"} {demoStep} / 4</strong></div>
           <h2>{[
             "",
             "Monsoon stress test",
