@@ -1286,6 +1286,555 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
   .commuter-place-hidden { display: none !important; }
 }
 
+/* Premium command frame: Deep Navy + crisp white map overlays */
+.theme-light,
+.theme-dark {
+  border-radius: 8px;
+}
+.theme-light .topbar,
+.theme-light .location-toolbar,
+.theme-light .sidebar,
+.theme-light .active-panel-header,
+.theme-light .saved-place-picker,
+.theme-dark .topbar,
+.theme-dark .location-toolbar,
+.theme-dark .sidebar,
+.theme-dark .active-panel-header,
+.theme-dark .saved-place-picker {
+  color: #F8FAFC;
+  background: #0F172A;
+  border-color: #334155;
+}
+.theme-light .topbar,
+.theme-dark .topbar {
+  border-bottom: 1px solid #334155;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
+}
+.theme-light .location-toolbar,
+.theme-dark .location-toolbar {
+  border-bottom: 1px solid #334155;
+}
+.theme-light .brand-title,
+.theme-light .brand-subtitle,
+.theme-light .active-panel-header strong,
+.theme-light .active-panel-header small,
+.theme-light .sidebar .active-panel-header,
+.theme-dark .brand-title,
+.theme-dark .brand-subtitle,
+.theme-dark .active-panel-header strong,
+.theme-dark .active-panel-header small {
+  color: #F8FAFC;
+}
+.theme-light .brand-subtitle,
+.theme-light .active-panel-header small,
+.theme-dark .brand-subtitle,
+.theme-dark .active-panel-header small,
+.theme-light .commute-shortcuts,
+.theme-dark .commute-shortcuts {
+  color: #94A3B8;
+}
+.theme-light .simulator-panel,
+.theme-light .route-panel,
+.theme-light .report-panel,
+.theme-light .planner-panel,
+.theme-light .saved-place-picker,
+.theme-light .commuter-place-card,
+.theme-dark .simulator-panel,
+.theme-dark .route-panel,
+.theme-dark .report-panel,
+.theme-dark .planner-panel,
+.theme-dark .saved-place-picker {
+  color: #F8FAFC;
+  background: #1E293B;
+  border: 1px solid #334155;
+  border-radius: 8px;
+}
+.theme-light .simulator-panel h2,
+.theme-light .route-panel h2,
+.theme-light .report-panel h2,
+.theme-light .planner-panel h2,
+.theme-light .weather-metric strong,
+.theme-light .rainfall-heading strong,
+.theme-light .risk-summary-title,
+.theme-light .route-comparison-heading,
+.theme-light .worker-ticket-top strong,
+.theme-light .planner-impact-heading,
+.theme-dark .simulator-panel h2,
+.theme-dark .route-panel h2,
+.theme-dark .report-panel h2,
+.theme-dark .planner-panel h2,
+.theme-dark .weather-metric strong,
+.theme-dark .rainfall-heading strong,
+.theme-dark .risk-summary-title,
+.theme-dark .route-comparison-heading,
+.theme-dark .worker-ticket-top strong,
+.theme-dark .planner-impact-heading {
+  color: #F8FAFC;
+  font-weight: 700;
+}
+.theme-light .simulator-panel p,
+.theme-light .simulator-panel small,
+.theme-light .simulator-panel label,
+.theme-light .route-panel p,
+.theme-light .report-panel p,
+.theme-light .report-field-label,
+.theme-light .planner-control small,
+.theme-light .worker-ticket-main small,
+.theme-dark .simulator-panel p,
+.theme-dark .simulator-panel small,
+.theme-dark .simulator-panel label,
+.theme-dark .route-panel p,
+.theme-dark .report-panel p,
+.theme-dark .report-field-label,
+.theme-dark .planner-control small,
+.theme-dark .worker-ticket-main small {
+  color: #94A3B8;
+}
+.theme-light .location-search,
+.theme-light .weather-metric,
+.theme-light .risk-summary-card,
+.theme-light .route-comparison-card,
+.theme-light .worker-ticket,
+.theme-light .planner-impact-card,
+.theme-light .planner-before-after,
+.theme-light .analytics-chart-card,
+.theme-light .report-select,
+.theme-light .report-description,
+.theme-light .saved-place-chip,
+.theme-light .commute-shortcuts > button,
+.theme-light .saved-place-chip > button,
+.theme-light .rainfall-presets button,
+.theme-light .pick-map-button,
+.theme-light .panel-collapse-button,
+.theme-light .language-toggle,
+.theme-light .theme-toggle,
+.theme-light .my-gps-button,
+.theme-light .download-report-button,
+.theme-dark .location-search,
+.theme-dark .weather-metric,
+.theme-dark .risk-summary-card,
+.theme-dark .route-comparison-card,
+.theme-dark .worker-ticket,
+.theme-dark .planner-impact-card,
+.theme-dark .planner-before-after,
+.theme-dark .analytics-chart-card,
+.theme-dark .report-select,
+.theme-dark .report-description,
+.theme-dark .saved-place-chip,
+.theme-dark .commute-shortcuts > button,
+.theme-dark .saved-place-chip > button,
+.theme-dark .rainfall-presets button,
+.theme-dark .pick-map-button,
+.theme-dark .panel-collapse-button,
+.theme-dark .language-toggle,
+.theme-dark .theme-toggle,
+.theme-dark .my-gps-button,
+.theme-dark .download-report-button {
+  color: #F8FAFC;
+  background: #1E293B;
+  border: 1px solid #334155;
+  border-radius: 8px;
+}
+.theme-light .location-search input,
+.theme-light .report-select,
+.theme-light .report-description,
+.theme-dark .location-search input,
+.theme-dark .report-select,
+.theme-dark .report-description {
+  color: #F8FAFC;
+  background: #1E293B;
+}
+.theme-light .location-search input::placeholder,
+.theme-light .report-description::placeholder,
+.theme-dark .location-search input::placeholder,
+.theme-dark .report-description::placeholder {
+  color: #94A3B8;
+}
+.theme-light .my-gps-button:hover,
+.theme-light .theme-toggle:hover,
+.theme-light .language-toggle:hover,
+.theme-light .commute-shortcuts > button:hover,
+.theme-light .saved-place-chip > button:hover,
+.theme-light .rainfall-presets button.preset-active,
+.theme-light .pick-map-button.pick-map-active,
+.theme-light .report-subtabs button.report-subtab-active,
+.theme-dark .my-gps-button:hover,
+.theme-dark .theme-toggle:hover,
+.theme-dark .language-toggle:hover,
+.theme-dark .commute-shortcuts > button:hover,
+.theme-dark .saved-place-chip > button:hover,
+.theme-dark .rainfall-presets button.preset-active,
+.theme-dark .pick-map-button.pick-map-active,
+.theme-dark .report-subtabs button.report-subtab-active {
+  color: #FFFFFF;
+  background: #2563EB;
+  border-color: #38BDF8;
+}
+.theme-light .pitch-demo-button,
+.theme-light .submit-report-button,
+.theme-light .smart-plan-button,
+.theme-light .place-primary-actions button:first-child,
+.theme-light .saved-picker-actions button:first-child,
+.theme-light .weather-fetch-button,
+.theme-light .advance-ticket-button:not(:disabled),
+.theme-light .route-share-alert-button,
+.theme-light .place-share-button,
+.theme-dark .pitch-demo-button,
+.theme-dark .submit-report-button,
+.theme-dark .smart-plan-button,
+.theme-dark .place-primary-actions button:first-child,
+.theme-dark .saved-picker-actions button:first-child,
+.theme-dark .weather-fetch-button,
+.theme-dark .advance-ticket-button:not(:disabled),
+.theme-dark .route-share-alert-button,
+.theme-dark .place-share-button {
+  color: #FFFFFF;
+  background: #2563EB;
+  border: 1px solid #38BDF8;
+  border-radius: 8px;
+  font-weight: 700;
+}
+.theme-light .location-toolbar .ride-status-pill,
+.theme-dark .location-toolbar .ride-status-pill {
+  background: #1E293B;
+  border-color: #334155;
+  color: #F8FAFC;
+  border-radius: 8px;
+}
+.theme-light .commuter-place-card,
+.theme-light .map-heading,
+.theme-light .layer-switcher,
+.theme-light .telemetry-strip article,
+.theme-light .risk-legend,
+.theme-light .route-map-legend,
+.theme-light .report-map-legend,
+.theme-light .map-first-use-hint,
+.theme-light .pitch-demo-card,
+.theme-light .rain-mode-toggle,
+.theme-light .map-attribution-note {
+  color: #0F172A;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+}
+.theme-light .commuter-place-heading strong,
+.theme-light .map-heading strong,
+.theme-light .telemetry-strip strong,
+.theme-light .risk-legend strong,
+.theme-light .commuter-place-metrics strong,
+.theme-light .place-safety-verdict strong,
+.theme-light .pitch-demo-card h2 {
+  color: #0F172A;
+  font-weight: 700;
+}
+.theme-light .place-nearest-road,
+.theme-light .commuter-place-metrics span,
+.theme-light .community-pulse-row > span,
+.theme-light .map-heading small,
+.theme-light .telemetry-strip article > span,
+.theme-light .telemetry-strip small,
+.theme-light .risk-legend span,
+.theme-light .pitch-demo-card p {
+  color: #334155;
+}
+.theme-light .risk-high,
+.theme-light .legend-high,
+.theme-light .zone-score-high,
+.theme-light .severity-critical,
+.theme-dark .risk-high,
+.theme-dark .legend-high,
+.theme-dark .zone-score-high,
+.theme-dark .severity-critical { color: #DC2626; }
+.theme-light .risk-medium,
+.theme-light .legend-medium,
+.theme-light .zone-score-medium,
+.theme-light .severity-moderate,
+.theme-dark .risk-medium,
+.theme-dark .legend-medium,
+.theme-dark .zone-score-medium,
+.theme-dark .severity-moderate { color: #D97706; }
+.theme-light .risk-low,
+.theme-light .legend-low,
+.theme-light .zone-score-low,
+.theme-light .place-verdict-safe,
+.theme-dark .risk-low,
+.theme-dark .legend-low,
+.theme-dark .zone-score-low,
+.theme-dark .place-verdict-safe { color: #16A34A; }
+.theme-light .slider-thumb,
+.theme-light input[type="range"]::-webkit-slider-thumb,
+.theme-dark input[type="range"]::-webkit-slider-thumb {
+  background: #2563EB;
+  border: 2px solid #38BDF8;
+}
+.theme-light .backend-status-popover,
+.theme-dark .backend-status-popover {
+  color: #F8FAFC;
+  background: #0F172A;
+  border: 1px solid #334155;
+  border-radius: 8px;
+}
+.theme-light .backend-status-strip,
+.theme-dark .backend-status-strip {
+  border-radius: 0;
+  border-bottom-color: #334155;
+  font-weight: 700;
+}
+.theme-light .backend-status-strip.status-strip-connected,
+.theme-dark .backend-status-strip.status-strip-connected {
+  color: #166344;
+  background: #ECFDF5;
+  border-color: #CBD5E1;
+}
+.theme-light .backend-status-strip.status-strip-offline,
+.theme-dark .backend-status-strip.status-strip-offline {
+  color: #991B1B;
+  background: #FEF2F2;
+  border-color: #CBD5E1;
+}
+.theme-light .backend-status-strip:not(.status-strip-connected):not(.status-strip-offline),
+.theme-dark .backend-status-strip:not(.status-strip-connected):not(.status-strip-offline) {
+  color: #92400E;
+  background: #FFFBEB;
+  border-color: #334155;
+}
+
+/* Step 1C: Soft Slate + Ocean Blue visual polish */
+.theme-light {
+  color: #0F172A;
+  background: #F1F5F9;
+}
+.theme-light .topbar,
+.theme-light .location-toolbar,
+.theme-light .sidebar,
+.theme-light .saved-place-picker,
+.theme-light .commuter-place-card,
+.theme-light .pitch-demo-card,
+.theme-light .map-heading,
+.theme-light .layer-switcher,
+.theme-light .telemetry-strip article,
+.theme-light .risk-legend,
+.theme-light .route-map-legend,
+.theme-light .report-map-legend,
+.theme-light .map-first-use-hint {
+  color: #0F172A;
+  background: #FFFFFF;
+  border-color: #CBD5E1;
+}
+.theme-light .simulator-panel,
+.theme-light .route-panel,
+.theme-light .report-panel,
+.theme-light .planner-panel,
+.theme-light .analytics-chart-card,
+.theme-light .weather-metric,
+.theme-light .risk-summary-card,
+.theme-light .route-comparison-card,
+.theme-light .worker-ticket,
+.theme-light .planner-impact-card,
+.theme-light .planner-before-after,
+.theme-light .location-search,
+.theme-light .report-select,
+.theme-light .report-description,
+.theme-light .saved-place-chip,
+.theme-light .commute-shortcuts > button,
+.theme-light .saved-place-chip > button,
+.theme-light .saved-picker-actions button,
+.theme-light .language-toggle,
+.theme-light .theme-toggle,
+.theme-light .my-gps-button,
+.theme-light .download-report-button,
+.theme-light .pitch-demo-button,
+.theme-light .weather-fetch-button,
+.theme-light .report-subtabs,
+.theme-light .rainfall-presets button,
+.theme-light .pick-map-button,
+.theme-light .panel-collapse-button,
+.theme-light .place-primary-actions button:last-child,
+.theme-light .community-pulse-row button,
+.theme-light .place-share-button,
+.theme-light .route-share-alert-button {
+  color: #0F172A;
+  background: #FFFFFF;
+  border-color: #CBD5E1;
+}
+.theme-light .brand-subtitle,
+.theme-light .active-panel-header small,
+.theme-light .simulator-section-heading p,
+.theme-light .rainfall-heading p,
+.theme-light .weather-metric span,
+.theme-light .average-risk,
+.theme-light .route-option p,
+.theme-light .planner-control small,
+.theme-light .worker-ticket-main small,
+.theme-light .telemetry-strip article > span,
+.theme-light .telemetry-strip small,
+.theme-light .map-heading small,
+.theme-light .risk-legend span,
+.theme-light .report-field-label > span,
+.theme-light .crew-select-label,
+.theme-light .location-search input::placeholder,
+.theme-light .report-description::placeholder {
+  color: #334155;
+}
+.theme-light .active-panel-header strong,
+.theme-light .simulator-section-heading h2,
+.theme-light .rainfall-heading h2,
+.theme-light .report-panel-heading h2,
+.theme-light .planner-impact-heading,
+.theme-light .route-comparison-heading,
+.theme-light .commuter-place-heading strong,
+.theme-light .telemetry-strip strong,
+.theme-light .map-heading strong,
+.theme-light .worker-ticket-top > strong,
+.theme-light .weather-metric strong,
+.theme-light .average-risk strong,
+.theme-light .commuter-place-metrics strong,
+.theme-light .planner-impact-metrics strong,
+.theme-light .sidebar-heading h1 {
+  color: #0F172A;
+}
+.theme-light .location-search input,
+.theme-light .report-select,
+.theme-light .report-description,
+.theme-light .saved-place-chip,
+.theme-light .commute-shortcuts > button,
+.theme-light .saved-place-chip > button,
+.theme-light .saved-picker-actions button,
+.theme-light .language-toggle,
+.theme-light .theme-toggle,
+.theme-light .my-gps-button,
+.theme-light .download-report-button,
+.theme-light .pitch-demo-button,
+.theme-light .weather-fetch-button,
+.theme-light .pick-map-button,
+.theme-light .panel-collapse-button,
+.theme-light .place-primary-actions button:last-child,
+.theme-light .community-pulse-row button,
+.theme-light .place-share-button,
+.theme-light .route-share-alert-button {
+  color: #334155;
+}
+.theme-light .my-gps-button:hover,
+.theme-light .theme-toggle:hover,
+.theme-light .language-toggle:hover,
+.theme-light .download-report-button:hover,
+.theme-light .pick-map-button:hover,
+.theme-light .pick-map-button.pick-map-active,
+.theme-light .rainfall-presets button.preset-active,
+.theme-light .report-subtabs button.report-subtab-active,
+.theme-light .commute-shortcuts > button:hover,
+.theme-light .saved-place-chip > button:hover {
+  color: #0284C7;
+  background: #F8FAFC;
+  border-color: #0284C7;
+}
+.theme-light .pitch-demo-button,
+.theme-light .submit-report-button,
+.theme-light .smart-plan-button,
+.theme-light .place-primary-actions button:first-child,
+.theme-light .saved-picker-actions button:first-child,
+.theme-light .weather-fetch-button,
+.theme-light .advance-ticket-button:not(:disabled) {
+  color: #FFFFFF;
+  background: #0284C7;
+  border-color: #0284C7;
+}
+.theme-light .risk-high,
+.theme-light .legend-high,
+.theme-light .zone-score-high,
+.theme-light .severity-critical {
+  color: #DC2626;
+}
+.theme-light .risk-medium,
+.theme-light .legend-medium,
+.theme-light .zone-score-medium,
+.theme-light .severity-moderate {
+  color: #D97706;
+}
+.theme-light .risk-low,
+.theme-light .legend-low,
+.theme-light .zone-score-low,
+.theme-light .place-verdict-safe,
+.theme-light .risk-low {
+  color: #16A34A;
+}
+.theme-light .connection-status .status-dot,
+.theme-light .status-strip-dot,
+.theme-light .status-strip-connected .status-strip-dot {
+  border-color: #FFFFFF;
+}
+.theme-light .status-connected .status-dot,
+.theme-light .status-strip-connected .status-strip-dot {
+  background: #16A34A;
+}
+.theme-light .status-checking .status-dot,
+.theme-light .backend-status-strip:not(.status-strip-connected):not(.status-strip-offline) .status-strip-dot {
+  background: #D97706;
+}
+.theme-light .status-offline .status-dot,
+.theme-light .status-strip-offline .status-strip-dot {
+  background: #DC2626;
+}
+.theme-light .backend-status-popover {
+  color: #FFFFFF;
+  background: #0F172A;
+  border-color: #334155;
+}
+.theme-light .backend-status-strip.status-strip-connected {
+  color: #166344;
+  background: #EDF8F0;
+  border-color: #CBD5E1;
+}
+.theme-light .backend-status-strip.status-strip-offline {
+  color: #991B1B;
+  background: #FEF2F2;
+  border-color: #CBD5E1;
+}
+.theme-light .backend-status-strip:not(.status-strip-connected):not(.status-strip-offline) {
+  color: #92400E;
+  background: #FFFBEB;
+  border-color: #CBD5E1;
+}
+.theme-light .location-search input::placeholder,
+.theme-light .report-description::placeholder {
+  color: #64748B;
+}
+.theme-light .active-panel-header,
+.theme-light .sidebar,
+.theme-light .topbar,
+.theme-light .location-toolbar,
+.theme-light .map-toolbar,
+.theme-light .telemetry-strip article,
+.theme-light .active-panel-header,
+.theme-light .simulator-panel,
+.theme-light .route-panel,
+.theme-light .report-panel,
+.theme-light .planner-panel,
+.theme-light .weather-metric,
+.theme-light .risk-summary-card,
+.theme-light .route-comparison-card,
+.theme-light .worker-ticket,
+.theme-light .analytics-chart-card,
+.theme-light .planner-impact-card {
+  border-color: #CBD5E1;
+}
+
+@media (max-width: 768px) {
+  .theme-light .topbar,
+  .theme-light .location-toolbar,
+  .theme-light .sidebar,
+  .theme-light .saved-place-picker,
+  .theme-light .commuter-place-card,
+  .theme-light .pitch-demo-card,
+  .theme-light .map-heading,
+  .theme-light .layer-switcher,
+  .theme-light .telemetry-strip article,
+  .theme-light .map-first-use-hint {
+    background: #FFFFFF;
+  }
+}
+
 .connection-status {
   position: relative;
   display: grid;
@@ -1707,6 +2256,244 @@ html, body, #root {
     min-height: 36px;
   }
 }
+
+/* === STEP 1B: LIGHT-THEME OUTDOOR READABILITY === */
+.theme-light {
+  color: #14231d;
+  background: #eef3ef;
+}
+.theme-light .topbar,
+.theme-light .location-toolbar,
+.theme-light .sidebar,
+.theme-light .saved-place-picker,
+.theme-light .commuter-place-card,
+.theme-light .map-heading,
+.theme-light .layer-switcher,
+.theme-light .telemetry-strip article,
+.theme-light .risk-legend,
+.theme-light .route-map-legend,
+.theme-light .report-map-legend,
+.theme-light .pitch-demo-card,
+.theme-light .map-first-use-hint {
+  color: #1c2d25;
+  background: #ffffff;
+  border-color: #b7c5bd;
+}
+.theme-light .brand-subtitle,
+.theme-light .active-panel-header small,
+.theme-light .active-panel-header strong,
+.theme-light .simulator-section-heading p,
+.theme-light .rainfall-heading p,
+.theme-light .weather-metric span,
+.theme-light .average-risk,
+.theme-light .route-option p,
+.theme-light .planner-control small,
+.theme-light .worker-ticket-main small,
+.theme-light .commute-shortcuts,
+.theme-light .telemetry-strip article > span,
+.theme-light .telemetry-strip small,
+.theme-light .map-heading small {
+  color: #53665d;
+}
+.theme-light .active-panel-header strong,
+.theme-light .sidebar-heading h1,
+.theme-light .simulator-section-heading h2,
+.theme-light .rainfall-heading h2,
+.theme-light .report-panel-heading h2,
+.theme-light .planner-impact-heading,
+.theme-light .route-comparison-heading,
+.theme-light .commuter-place-heading strong,
+.theme-light .telemetry-strip strong,
+.theme-light .map-heading strong {
+  color: #15271f;
+}
+.theme-light .simulator-panel,
+.theme-light .route-panel,
+.theme-light .report-panel,
+.theme-light .planner-panel,
+.theme-light .weather-metric,
+.theme-light .risk-summary-card,
+.theme-light .route-comparison-card,
+.theme-light .worker-ticket,
+.theme-light .planner-impact-card,
+.theme-light .planner-before-after,
+.theme-light .analytics-chart-card,
+.theme-light .location-search,
+.theme-light .report-select,
+.theme-light .report-description,
+.theme-light .saved-place-chip,
+.theme-light .saved-place-picker,
+.theme-light .commute-shortcuts > button,
+.theme-light .saved-place-chip > button,
+.theme-light .saved-picker-actions button,
+.theme-light .language-toggle,
+.theme-light .theme-toggle,
+.theme-light .my-gps-button,
+.theme-light .download-report-button,
+.theme-light .pitch-demo-button,
+.theme-light .weather-fetch-button,
+.theme-light .report-subtabs,
+.theme-light .rainfall-presets button,
+.theme-light .pick-map-button,
+.theme-light .panel-collapse-button,
+.theme-light .place-primary-actions button:last-child,
+.theme-light .community-pulse-row button,
+.theme-light .place-share-button,
+.theme-light .route-share-alert-button {
+  border-color: #9eb0a5;
+  color: #1c3026;
+  background: #ffffff;
+}
+.theme-light .saved-place-chip,
+.theme-light .commute-shortcuts > button,
+.theme-light .saved-place-chip > button,
+.theme-light .location-search input,
+.theme-light .report-select,
+.theme-light .report-description,
+.theme-light .weather-metric strong,
+.theme-light .average-risk strong,
+.theme-light .rainfall-heading > strong,
+.theme-light .commuter-place-metrics strong {
+  color: #172920;
+}
+.theme-light .location-search input::placeholder,
+.theme-light .report-description::placeholder {
+  color: #6b776f;
+}
+.theme-light .simulator-panel,
+.theme-light .route-panel,
+.theme-light .report-panel,
+.theme-light .planner-panel,
+.theme-light .active-panel-header,
+.theme-light .sidebar,
+.theme-light .location-toolbar,
+.theme-light .topbar,
+.theme-light .map-toolbar,
+.theme-light .telemetry-strip article,
+.theme-light .map-heading,
+.theme-light .layer-switcher,
+.theme-light .risk-legend,
+.theme-light .route-map-legend,
+.theme-light .report-map-legend {
+  border-color: #aebdb4;
+}
+.theme-light .backend-status-popover {
+  border-color: #475569;
+  color: #ffffff;
+  background: #0f172a;
+}
+.theme-light .backend-status-strip.status-strip-connected {
+  border-color: #90cba2;
+  color: #14582f;
+  background: #edf8f0;
+}
+.theme-light .backend-status-strip.status-strip-offline {
+  border-color: #d9aaa4;
+  color: #933d35;
+  background: #fff2ef;
+}
+.theme-light .backend-status-strip:not(.status-strip-connected):not(.status-strip-offline) {
+  border-color: #d9bd86;
+  color: #7c4b10;
+  background: #fff8e8;
+}
+
+body,
+input,
+select,
+textarea,
+button {
+  font-size: 14px;
+}
+.sidebar small,
+.sidebar p,
+.sidebar span,
+.sidebar label,
+.location-toolbar small,
+.location-toolbar span,
+.map-toolbar small,
+.map-toolbar span,
+.telemetry-strip article > span,
+.weather-metric span,
+.rainfall-heading p,
+.report-field-label,
+.crew-select-label {
+  font-size: 12px;
+}
+
+@media (max-width: 768px) {
+  .topbar {
+    min-height: 52px;
+  }
+  button,
+  .theme-toggle,
+  .my-gps-button,
+  .language-toggle,
+  .commute-shortcuts > button,
+  .saved-place-chip,
+  .saved-place-chip > button,
+  .map-scan-toggle,
+  .panel-collapse-button,
+  .pick-map-button,
+  .weather-fetch-button,
+  .submit-report-button,
+  .sample-photo-button,
+  .upload-photo-button,
+  .advance-ticket-button,
+  .smart-plan-button,
+  .planner-reset-button,
+  .place-primary-actions button,
+  .community-pulse-row button,
+  .place-share-button,
+  .route-share-alert-button,
+  .pitch-next-button,
+  .pitch-exit-button {
+    min-height: 40px;
+  }
+  input,
+  select,
+  textarea,
+  .location-search {
+    min-height: 40px;
+  }
+  .sidebar,
+  .saved-place-picker,
+  .commuter-place-card,
+  .pitch-demo-card,
+  .map-heading,
+  .layer-switcher,
+  .telemetry-strip article,
+  .map-first-use-hint,
+  .location-toolbar,
+  .topbar {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .theme-light .topbar,
+  .theme-light .location-toolbar,
+  .theme-light .sidebar,
+  .theme-light .saved-place-picker,
+  .theme-light .commuter-place-card,
+  .theme-light .pitch-demo-card,
+  .theme-light .map-heading,
+  .theme-light .layer-switcher,
+  .theme-light .telemetry-strip article,
+  .theme-light .map-first-use-hint {
+    background: #ffffff;
+  }
+  .theme-dark .topbar,
+  .theme-dark .location-toolbar,
+  .theme-dark .sidebar,
+  .theme-dark .saved-place-picker,
+  .theme-dark .commuter-place-card,
+  .theme-dark .pitch-demo-card,
+  .theme-dark .map-heading,
+  .theme-dark .layer-switcher,
+  .theme-dark .telemetry-strip article,
+  .theme-dark .map-first-use-hint {
+    background: #0f172a;
+  }
+}
 /* === MOBILE MAP OVERLAY STACK FIX === */
 @media (max-width: 768px) {
   .map-toolbar {
@@ -2056,4 +2843,211 @@ html, body, #root {
   .leaflet-bottom.leaflet-right {
     bottom: 74px !important;
   }
+}
+
+/* Premium command frame: Deep Navy + crisp white map overlays */
+.theme-light .topbar,
+.theme-light .location-toolbar,
+.theme-light .sidebar,
+.theme-light .active-panel-header,
+.theme-light .saved-place-picker,
+.theme-dark .topbar,
+.theme-dark .location-toolbar,
+.theme-dark .sidebar,
+.theme-dark .active-panel-header,
+.theme-dark .saved-place-picker {
+  color: #F8FAFC;
+  background: #0F172A;
+  border-color: #334155;
+}
+.theme-light .brand-title,
+.theme-light .brand-subtitle,
+.theme-light .active-panel-header strong,
+.theme-light .active-panel-header small,
+.theme-dark .brand-title,
+.theme-dark .brand-subtitle,
+.theme-dark .active-panel-header strong,
+.theme-dark .active-panel-header small { color: #F8FAFC; }
+.theme-light .brand-subtitle,
+.theme-light .active-panel-header small,
+.theme-dark .brand-subtitle,
+.theme-dark .active-panel-header small,
+.theme-light .sidebar p,
+.theme-light .sidebar small,
+.theme-light .sidebar label,
+.theme-dark .sidebar p,
+.theme-dark .sidebar small,
+.theme-dark .sidebar label { color: #94A3B8; }
+.theme-light .simulator-panel,
+.theme-light .route-panel,
+.theme-light .report-panel,
+.theme-light .planner-panel,
+.theme-light .saved-place-picker,
+.theme-dark .simulator-panel,
+.theme-dark .route-panel,
+.theme-dark .report-panel,
+.theme-dark .planner-panel,
+.theme-dark .saved-place-picker {
+  color: #F8FAFC;
+  background: #1E293B;
+  border: 1px solid #334155;
+  border-radius: 8px;
+}
+.theme-light .location-search,
+.theme-light .weather-metric,
+.theme-light .risk-summary-card,
+.theme-light .route-comparison-card,
+.theme-light .worker-ticket,
+.theme-light .planner-impact-card,
+.theme-light .analytics-chart-card,
+.theme-light .report-select,
+.theme-light .report-description,
+.theme-light .saved-place-chip,
+.theme-light .commute-shortcuts > button,
+.theme-light .saved-place-chip > button,
+.theme-light .rainfall-presets button,
+.theme-light .pick-map-button,
+.theme-light .language-toggle,
+.theme-light .theme-toggle,
+.theme-light .my-gps-button,
+.theme-dark .location-search,
+.theme-dark .weather-metric,
+.theme-dark .risk-summary-card,
+.theme-dark .route-comparison-card,
+.theme-dark .worker-ticket,
+.theme-dark .planner-impact-card,
+.theme-dark .analytics-chart-card,
+.theme-dark .report-select,
+.theme-dark .report-description,
+.theme-dark .saved-place-chip,
+.theme-dark .commute-shortcuts > button,
+.theme-dark .saved-place-chip > button,
+.theme-dark .rainfall-presets button,
+.theme-dark .pick-map-button,
+.theme-dark .language-toggle,
+.theme-dark .theme-toggle,
+.theme-dark .my-gps-button {
+  color: #F8FAFC;
+  background: #1E293B;
+  border: 1px solid #334155;
+  border-radius: 8px;
+}
+.theme-light .location-search input,
+.theme-light .report-select,
+.theme-light .report-description,
+.theme-dark .location-search input,
+.theme-dark .report-select,
+.theme-dark .report-description {
+  color: #F8FAFC;
+  background: #1E293B;
+}
+.theme-light .location-search input::placeholder,
+.theme-light .report-description::placeholder,
+.theme-dark .location-search input::placeholder,
+.theme-dark .report-description::placeholder { color: #94A3B8; }
+.theme-light .my-gps-button:hover,
+.theme-light .theme-toggle:hover,
+.theme-light .language-toggle:hover,
+.theme-light .commute-shortcuts > button:hover,
+.theme-light .saved-place-chip > button:hover,
+.theme-light .rainfall-presets button.preset-active,
+.theme-light .pick-map-button.pick-map-active,
+.theme-light .report-subtabs button.report-subtab-active,
+.theme-dark .my-gps-button:hover,
+.theme-dark .theme-toggle:hover,
+.theme-dark .language-toggle:hover,
+.theme-dark .commute-shortcuts > button:hover,
+.theme-dark .saved-place-chip > button:hover,
+.theme-dark .rainfall-presets button.preset-active,
+.theme-dark .pick-map-button.pick-map-active,
+.theme-dark .report-subtabs button.report-subtab-active {
+  color: #FFFFFF;
+  background: #2563EB;
+  border-color: #38BDF8;
+}
+.theme-light .pitch-demo-button,
+.theme-light .submit-report-button,
+.theme-light .smart-plan-button,
+.theme-light .place-primary-actions button:first-child,
+.theme-light .saved-picker-actions button:first-child,
+.theme-light .weather-fetch-button,
+.theme-light .advance-ticket-button:not(:disabled),
+.theme-light .route-share-alert-button,
+.theme-light .place-share-button,
+.theme-dark .pitch-demo-button,
+.theme-dark .submit-report-button,
+.theme-dark .smart-plan-button,
+.theme-dark .place-primary-actions button:first-child,
+.theme-dark .saved-picker-actions button:first-child,
+.theme-dark .weather-fetch-button,
+.theme-dark .advance-ticket-button:not(:disabled),
+.theme-dark .route-share-alert-button,
+.theme-dark .place-share-button {
+  color: #FFFFFF;
+  background: #2563EB;
+  border: 1px solid #38BDF8;
+  border-radius: 8px;
+  font-weight: 700;
+}
+.theme-light .commuter-place-card,
+.theme-light .map-heading,
+.theme-light .layer-switcher,
+.theme-light .telemetry-strip article,
+.theme-light .risk-legend,
+.theme-light .route-map-legend,
+.theme-light .report-map-legend,
+.theme-light .map-first-use-hint,
+.theme-light .pitch-demo-card,
+.theme-light .rain-mode-toggle,
+.theme-light .map-attribution-note {
+  color: #0F172A;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+}
+.theme-light .commuter-place-heading strong,
+.theme-light .map-heading strong,
+.theme-light .telemetry-strip strong,
+.theme-light .risk-legend strong,
+.theme-light .commuter-place-metrics strong,
+.theme-light .place-safety-verdict strong,
+.theme-light .pitch-demo-card h2 { color: #0F172A; font-weight: 700; }
+.theme-light .place-nearest-road,
+.theme-light .commuter-place-metrics span,
+.theme-light .community-pulse-row > span,
+.theme-light .map-heading small,
+.theme-light .telemetry-strip article > span,
+.theme-light .telemetry-strip small,
+.theme-light .risk-legend span,
+.theme-light .pitch-demo-card p { color: #334155; }
+.theme-light input[type="range"]::-webkit-slider-thumb,
+.theme-dark input[type="range"]::-webkit-slider-thumb {
+  background: #2563EB;
+  border: 2px solid #38BDF8;
+}
+.theme-light .backend-status-popover,
+.theme-dark .backend-status-popover {
+  color: #F8FAFC;
+  background: #0F172A;
+  border: 1px solid #334155;
+  border-radius: 8px;
+}
+.theme-light .backend-status-strip.status-strip-connected,
+.theme-dark .backend-status-strip.status-strip-connected {
+  color: #166344;
+  background: #ECFDF5;
+  border-color: #CBD5E1;
+}
+.theme-light .backend-status-strip.status-strip-offline,
+.theme-dark .backend-status-strip.status-strip-offline {
+  color: #991B1B;
+  background: #FEF2F2;
+  border-color: #CBD5E1;
+}
+.theme-light .backend-status-strip:not(.status-strip-connected):not(.status-strip-offline),
+.theme-dark .backend-status-strip:not(.status-strip-connected):not(.status-strip-offline) {
+  color: #92400E;
+  background: #FFFBEB;
+  border-color: #334155;
 }

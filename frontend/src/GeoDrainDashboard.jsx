@@ -560,8 +560,8 @@ function App() {
   const [backendStatus, setBackendStatus] = useState("checking");
   const [statusPopoverOpen, setStatusPopoverOpen] = useState(false);
   const [statusStripVisible, setStatusStripVisible] = useState(true);
-  const [mapStyle, setMapStyle] = useState("radar");
-  const [theme, setTheme] = useState("dark");
+  const [mapStyle, setMapStyle] = useState("street");
+  const [theme, setTheme] = useState("light");
   const [recenterRequest, setRecenterRequest] = useState(0);
   const [flyRequest, setFlyRequest] = useState(0);
   const [rainfall, setRainfall] = useState(50);
