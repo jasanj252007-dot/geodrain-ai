@@ -3545,3 +3545,40 @@ button {
     white-space: nowrap;
   }
 }
+/* === GeoDrain Step 2: GPS Message Polish === */
+.gps-message,
+.theme-light .gps-message,
+.theme-dark .gps-message {
+  position: absolute;
+  z-index: 1400;
+  top: calc(100% + 6px);
+  right: 12px;
+  left: auto;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 7px 11px;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  background: #0F172A;
+  color: #F8FAFC;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.35);
+  pointer-events: none;
+}
+
+.gps-message.gps-error,
+.theme-light .gps-message.gps-error,
+.theme-dark .gps-message.gps-error {
+  border-color: #EF4444;
+  background: #450A0A;
+  color: #FEE2E2;
+}
+
+.gps-message.gps-ready,
+.theme-light .gps-message.gps-ready,
+.theme-dark .gps-message.gps-ready {
+  border-color: #22C55E;
+  background: #052E16;
+  color: #DCFCE7;
+}

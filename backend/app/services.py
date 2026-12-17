@@ -1,5 +1,6 @@
 import json
 import math
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -30,6 +31,10 @@ def fetch_json(url, timeout=5, data=None, headers=None):
         return json.loads(response.read().decode("utf-8"))
 
 
+_WEATHER_CACHE = {}
+_WEATHER_CACHE_TTL = 300
+
+
 def get_live_weather(lat, lng):
     query = urllib.parse.urlencode(
         {
@@ -40,8 +45,34 @@ def get_live_weather(lat, lng):
             "forecast_days": 1,
         }
     )
+    cache_key = (round(float(lat), 2), round(float(lng), 2))
+    now_ts = time.monotonic()
+    cached_entry = _WEATHER_CACHE.get(cache_key)
     try:
-        payload = fetch_json(f"{OPEN_METEO_FORECAST}?{query}", timeout=5)
+        if cached_entry and (now_ts - cached_entry[0]) < _WEATHER_CACHE_TTL:
+            payload = cached_entry[1]
+        else:
+            last_err = None
+            payload = None
+            for attempt in range(2):
+                try:
+                    payload = fetch_json(f"{OPEN_METEO_FORECAST}?{query}", timeout=12)
+                    break
+                except (OSError, ValueError) as req_err:
+                    last_err = req_err
+                    if getattr(req_err, "code", None) == 429:
+                        break
+                    if attempt == 0:
+                        time.sleep(0.5)
+            if payload is None:
+                if cached_entry:
+                    payload = cached_entry[1]
+                else:
+                    raise last_err if last_err is not None else OSError("Empty weather response")
+            elif isinstance(payload, dict):
+                if len(_WEATHER_CACHE) > 200:
+                    _WEATHER_CACHE.clear()
+                _WEATHER_CACHE[cache_key] = (now_ts, payload)
         current = payload.get("current", {})
         hourly = payload.get("hourly", {})
         hourly_times = hourly.get("time", [])
@@ -85,7 +116,8 @@ def get_live_weather(lat, lng):
             "lat": lat,
             "lng": lng,
         }
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError) as weather_err:
+        print(f"[weather] Open-Meteo fallback: {weather_err}", flush=True)
         return {
             "status": "fallback",
             "weather_status": "OFFLINE",
