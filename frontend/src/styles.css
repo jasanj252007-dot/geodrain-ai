@@ -3582,3 +3582,167 @@ button {
   background: #052E16;
   color: #DCFCE7;
 }
+/* === GeoDrain Step 2B: Sidebar Contrast, Toggle & Subtitle Polish === */
+.theme-light .brand-subtitle,
+.theme-dark .brand-subtitle {
+  color: #CBD5E1 !important;
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.9;
+}
+
+.theme-light .active-panel-header small,
+.theme-dark .active-panel-header small {
+  color: #94A3B8 !important;
+  font-weight: 600;
+  opacity: 1 !important;
+}
+
+.theme-light .active-panel-header strong,
+.theme-dark .active-panel-header strong {
+  color: #F8FAFC !important;
+}
+
+.theme-light .simulator-section-heading h2,
+.theme-dark .simulator-section-heading h2 {
+  color: #F8FAFC !important;
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0 0 2px;
+}
+
+.theme-light .simulator-section-heading p,
+.theme-dark .simulator-section-heading p {
+  color: #CBD5E1 !important;
+  font-size: 11px;
+  opacity: 1 !important;
+}
+
+.theme-light .simulator-heading-icon,
+.theme-dark .simulator-heading-icon {
+  background: #1E293B !important;
+  border: 1px solid #334155 !important;
+  color: #38BDF8 !important;
+}
+
+.theme-light .weather-note.weather-live,
+.theme-dark .weather-note.weather-live {
+  color: #4ADE80 !important;
+  font-weight: 600;
+}
+
+.theme-light .weather-note.weather-offline,
+.theme-dark .weather-note.weather-offline,
+.theme-light .risk-error,
+.theme-dark .risk-error {
+  color: #FCA5A5 !important;
+  font-weight: 600;
+}
+
+.theme-light .rainfall-presets button,
+.theme-dark .rainfall-presets button {
+  color: #E2E8F0 !important;
+  background: #1E293B !important;
+  border: 1px solid #334155 !important;
+}
+
+.theme-light .rainfall-presets button.preset-active,
+.theme-dark .rainfall-presets button.preset-active {
+  color: #FFFFFF !important;
+  background: #2563EB !important;
+  border-color: #3B82F6 !important;
+}
+
+.theme-light .risk-summary-card,
+.theme-dark .risk-summary-card {
+  background: #1E293B !important;
+  border: 1px solid #334155 !important;
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.theme-light .risk-summary-title,
+.theme-light .risk-summary-title span,
+.theme-dark .risk-summary-title,
+.theme-dark .risk-summary-title span {
+  color: #F8FAFC !important;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.theme-light .risk-count,
+.theme-dark .risk-count {
+  background: #0F172A !important;
+  border: 1px solid #334155 !important;
+  border-radius: 8px;
+  padding: 8px 6px;
+}
+
+.theme-light .risk-count span,
+.theme-dark .risk-count span {
+  color: #CBD5E1 !important;
+  font-size: 11px !important;
+  font-weight: 500;
+}
+
+.theme-light .risk-count.risk-high strong,
+.theme-dark .risk-count.risk-high strong {
+  color: #F87171 !important;
+}
+
+.theme-light .risk-count.risk-medium strong,
+.theme-dark .risk-count.risk-medium strong {
+  color: #FBBF24 !important;
+}
+
+.theme-light .risk-count.risk-low strong,
+.theme-dark .risk-count.risk-low strong {
+  color: #4ADE80 !important;
+}
+
+.theme-light .average-risk,
+.theme-light .average-risk span,
+.theme-dark .average-risk,
+.theme-dark .average-risk span {
+  color: #CBD5E1 !important;
+  font-size: 12px;
+}
+
+.theme-light .average-risk strong,
+.theme-dark .average-risk strong {
+  color: #F8FAFC !important;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.theme-light .safe-ground-note,
+.theme-light .safe-ground-note span,
+.theme-dark .safe-ground-note,
+.theme-dark .safe-ground-note span {
+  background: #052E16 !important;
+  border-color: #166534 !important;
+  color: #DCFCE7 !important;
+}
+
+.theme-light .safe-ground-note strong,
+.theme-dark .safe-ground-note strong {
+  color: #86EFAC !important;
+}
+
+.theme-light .location-toolbar .location-search,
+.theme-dark .location-toolbar .location-search {
+  min-width: 0;
+}
+
+.theme-light .location-toolbar .language-toggle,
+.theme-dark .location-toolbar .language-toggle {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 36px;
+  padding: 0 11px;
+  color: #F8FAFC !important;
+  background: #1E293B !important;
+  border: 1px solid #475569 !important;
+  border-radius: 8px;
+  font-weight: 600;
+}

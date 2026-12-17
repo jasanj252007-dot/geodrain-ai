@@ -83,6 +83,61 @@ const rainfallPresets = [
   { label: "Cyclone (160mm)", value: 160 },
 ];
 
+async function fetchOpenMeteoFallback(lat, lng, signal) {
+  const params = new URLSearchParams({
+    latitude: Number(lat).toFixed(4),
+    longitude: Number(lng).toFixed(4),
+    current: "temperature_2m,precipitation,rain,relative_humidity_2m",
+    hourly: "precipitation,temperature_2m",
+    forecast_days: "1",
+  });
+  const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params.toString()}`, { signal });
+  if (!response.ok) throw new Error("Open-Meteo fallback failed");
+  const payload = await response.json();
+  const current = payload?.current || {};
+  const hourly = payload?.hourly || {};
+  const times = Array.isArray(hourly.time) ? hourly.time : [];
+  const rains = Array.isArray(hourly.precipitation) ? hourly.precipitation : [];
+  const temps = Array.isArray(hourly.temperature_2m) ? hourly.temperature_2m : [];
+  const hourly_forecast = times.slice(0, 24).map((time, index) => {
+    const rainValue = index < rains.length ? rains[index] : 0;
+    const tempValue = index < temps.length ? temps[index] : null;
+    return {
+      time,
+      rain_mm: rainValue,
+      temp_c: tempValue,
+      predicted_risk_score: Math.round(Math.max(0, Math.min(100, Number(rainValue || 0) * 1.8 + 18))),
+    };
+  });
+  const precipitation = current.precipitation ?? null;
+  const rain = current.rain ?? precipitation;
+  return {
+    status: "ok",
+    weather_status: "LIVE",
+    temperature_c: current.temperature_2m ?? null,
+    rain_mm: rain,
+    precipitation_mm: precipitation,
+    humidity_percent: current.relative_humidity_2m ?? null,
+    hourly_forecast,
+    source: "Open-Meteo (direct)",
+    lat,
+    lng,
+  };
+}
+
+async function loadLiveWeatherWithFallback(lat, lng, signal) {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/weather/live?lat=${lat}&lng=${lng}`, { signal });
+    if (response.ok) {
+      const data = await response.json();
+      if (data?.weather_status === "LIVE") return data;
+    }
+  } catch (error) {
+    if (error?.name === "AbortError") throw error;
+  }
+  return fetchOpenMeteoFallback(lat, lng, signal);
+}
+
 const UI_TEXT = {
   en: {
     home: "Home",
@@ -721,16 +776,10 @@ function App() {
   useEffect(() => {
     const controller = new AbortController();
     setWeatherStatus("loading");
-    fetch(`${API_BASE_URL}/api/weather/live?lat=${selectedLocation.lat}&lng=${selectedLocation.lng}`, {
-      signal: controller.signal,
-    })
-      .then((response) => {
-        if (!response.ok) throw new Error("Weather request failed");
-        return response.json();
-      })
+    loadLiveWeatherWithFallback(selectedLocation.lat, selectedLocation.lng, controller.signal)
       .then((data) => {
         setWeather(data);
-        setWeatherStatus(data.weather_status === "LIVE" ? "live" : "offline");
+        setWeatherStatus(data?.weather_status === "LIVE" ? "live" : "offline");
       })
       .catch((error) => {
         if (error.name !== "AbortError") {
@@ -1157,14 +1206,10 @@ function App() {
 
   function fetchWeather() {
     setWeatherStatus("loading");
-    fetch(`${API_BASE_URL}/api/weather/live?lat=${selectedLocation.lat}&lng=${selectedLocation.lng}`)
-      .then((response) => {
-        if (!response.ok) throw new Error("Weather request failed");
-        return response.json();
-      })
+    loadLiveWeatherWithFallback(selectedLocation.lat, selectedLocation.lng)
       .then((data) => {
         setWeather(data);
-        setWeatherStatus(data.weather_status === "LIVE" ? "live" : "offline");
+        setWeatherStatus(data?.weather_status === "LIVE" ? "live" : "offline");
       })
       .catch(() => {
         setWeather(null);
@@ -1831,7 +1876,7 @@ function App() {
           )}
           <div className="map-commute-controls">
             <button className={`rain-mode-toggle ${heavyRainTest ? "rain-mode-heavy" : ""}`} type="button" aria-pressed={heavyRainTest} onClick={toggleRainTest}>
-              {heavyRainTest ? "🌧️ Heavy Rain Test (150mm)" : "☀️ Live Weather"}
+              {heavyRainTest ? "🌧️ Heavy Rain Test (150mm)" : weatherStatus === "live" ? "☀️ Live Weather" : weatherStatus === "offline" ? "⛅ Weather Offline" : "⏳ Live Weather"}
             </button>
             {mapHintVisible && (
               <div className="map-first-use-hint">
