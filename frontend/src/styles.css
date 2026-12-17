@@ -2563,6 +2563,49 @@ button {
     bottom: 66px !important;
   }
 }
+
+@media (max-width: 768px) {
+  html,
+  body,
+  #root {
+    height: 100vh;
+    height: 100dvh;
+  }
+  .app-shell {
+    height: 100vh;
+    height: 100dvh;
+  }
+  .map-panel,
+  .leaflet-map {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+  .map-toolbar,
+  .telemetry-strip,
+  .map-commute-controls,
+  .map-attribution-note,
+  .risk-legend,
+  .route-map-legend,
+  .report-map-legend {
+    pointer-events: none;
+  }
+  .map-toolbar > *,
+  .telemetry-strip > *,
+  .map-commute-controls > *,
+  .map-attribution-note > *,
+  .risk-legend > *,
+  .route-map-legend > *,
+  .report-map-legend > * {
+    pointer-events: auto;
+  }
+  .commute-shortcuts button,
+  .location-toolbar button,
+  .language-toggle,
+  .my-gps-button {
+    min-height: 40px;
+  }
+}
 /* === CLEAN GOOGLE-MAPS MOBILE LAYOUT === */
 @media (max-width: 768px) {
   .map-toolbar {
@@ -3203,5 +3246,302 @@ button {
   .welcome-tour-actions button {
     min-width: 88px;
     min-height: 44px;
+  }
+}
+
+/* Step 2: mobile touch-map sizing and gesture safety */
+@media (max-width: 768px) {
+  html,
+  body,
+  #root,
+  .app-shell {
+    height: 100vh;
+    height: 100dvh;
+  }
+  .map-panel,
+  .leaflet-map {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+  .leaflet-container {
+    touch-action: pan-x pan-y pinch-zoom;
+  }
+  .map-toolbar,
+  .telemetry-strip,
+  .map-commute-controls,
+  .map-attribution-note,
+  .risk-legend,
+  .route-map-legend,
+  .report-map-legend {
+    pointer-events: none;
+  }
+  .map-toolbar > *,
+  .telemetry-strip > *,
+  .map-commute-controls > *,
+  .map-attribution-note > *,
+  .risk-legend > *,
+  .route-map-legend > *,
+  .report-map-legend > * {
+    pointer-events: auto;
+  }
+  .commute-shortcuts button,
+  .location-toolbar button,
+  .language-toggle,
+  .my-gps-button,
+  .leaflet-control-zoom a {
+    min-height: 40px;
+  }
+  .leaflet-control-zoom a {
+    width: 44px;
+    height: 44px;
+    line-height: 44px;
+  }
+}
+
+/* === GeoDrain Step 1C + Mobile Polish === */
+.topbar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.brand {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.connection-status,
+.theme-light .connection-status,
+.theme-dark .connection-status {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 2px;
+  padding: 0;
+  min-height: 24px;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.backend-status-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.backend-status-dot .status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  display: block;
+}
+
+.status-connected .status-dot {
+  background: #22C55E;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+}
+
+.status-offline .status-dot {
+  background: #EF4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.25);
+}
+
+.status-checking .status-dot {
+  background: #F59E0B;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+}
+
+.topbar-actions {
+  margin-left: auto;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.civic-score-badge,
+.theme-light .civic-score-badge,
+.theme-dark .civic-score-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  max-width: 120px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #1E293B !important;
+  border: 1px solid #334155 !important;
+  color: #F8FAFC !important;
+  box-shadow: none !important;
+}
+
+.civic-score-badge strong,
+.theme-light .civic-score-badge strong,
+.theme-dark .civic-score-badge strong {
+  color: #F8FAFC !important;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.civic-score-badge small,
+.theme-light .civic-score-badge small,
+.theme-dark .civic-score-badge small {
+  color: #38BDF8 !important;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.weather-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.weather-metric,
+.theme-light .weather-metric,
+.theme-dark .weather-metric {
+  background: #1E293B !important;
+  border: 1px solid #334155 !important;
+  border-radius: 8px;
+  padding: 8px 9px;
+  gap: 2px 6px;
+}
+
+.weather-metric svg,
+.theme-light .weather-metric svg,
+.theme-dark .weather-metric svg {
+  color: #38BDF8 !important;
+}
+
+.weather-metric span,
+.theme-light .weather-metric span,
+.theme-dark .weather-metric span {
+  color: #CBD5E1 !important;
+  font-size: 10px !important;
+  font-weight: 500;
+}
+
+.weather-metric strong,
+.theme-light .weather-metric strong,
+.theme-dark .weather-metric strong {
+  color: #F8FAFC !important;
+  font-size: 13px !important;
+  font-weight: 700;
+}
+
+.weather-note,
+.theme-light .weather-note,
+.theme-dark .weather-note,
+.chart-empty,
+.theme-light .chart-empty,
+.theme-dark .chart-empty {
+  color: #CBD5E1 !important;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+@media (max-width: 768px) {
+  .topbar {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .brand-subtitle {
+    display: none;
+  }
+
+  .brand-title {
+    font-size: 16px;
+    white-space: nowrap;
+  }
+
+  .topbar-actions {
+    gap: 6px;
+  }
+
+  .civic-score-badge,
+  .theme-light .civic-score-badge,
+  .theme-dark .civic-score-badge {
+    min-height: 28px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .location-toolbar {
+    padding: 6px 10px 8px;
+    gap: 6px;
+  }
+
+  .commute-shortcuts {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+    padding: 0 12px 2px 0;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+
+  .commute-shortcuts::-webkit-scrollbar {
+    display: none;
+  }
+
+  .commute-shortcuts > * {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+    white-space: nowrap;
+  }
+
+  .telemetry-strip {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    gap: 8px !important;
+    padding: 2px 12px 4px 2px !important;
+    pointer-events: auto !important;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+
+  .telemetry-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .telemetry-strip > article {
+    flex: 0 0 auto !important;
+    min-width: 132px;
+    padding: 8px 10px !important;
+    border-radius: 10px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #CBD5E1 !important;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14) !important;
+    scroll-snap-align: start;
+  }
+
+  .telemetry-strip > article span {
+    font-size: 10px !important;
+    color: #334155 !important;
+    white-space: nowrap;
+  }
+
+  .telemetry-strip > article strong {
+    font-size: 15px !important;
+    color: #0F172A !important;
+    white-space: nowrap;
   }
 }

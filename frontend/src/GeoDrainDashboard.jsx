@@ -491,12 +491,35 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
   );
 }
 
-function MapBehavior({ location, scanEnabled, pickMode, onScan, onPick, onTap, routeCoordinates }) {
+function MapBehavior({ location, scanEnabled, pickMode, onScan, onPick, onTap, routeCoordinates, panelOpen, mobileDrawerOpen, flyRequest }) {
   const map = useMap();
 
   useEffect(() => {
     map.flyTo([location.lat, location.lng], 13, { duration: 0.6 });
   }, [map, location.lat, location.lng]);
+
+  useEffect(() => {
+    if (flyRequest > 0) {
+      map.flyTo([location.lat, location.lng], 16, { duration: 0.7 });
+    }
+  }, [map, flyRequest, location.lat, location.lng]);
+
+  useEffect(() => {
+    const resizeMap = () => {
+      window.requestAnimationFrame(() => {
+        map.invalidateSize({ pan: false });
+      });
+    };
+    resizeMap();
+    const timeoutId = window.setTimeout(resizeMap, 320);
+    window.addEventListener("resize", resizeMap);
+    window.addEventListener("orientationchange", resizeMap);
+    return () => {
+      window.clearTimeout(timeoutId);
+      window.removeEventListener("resize", resizeMap);
+      window.removeEventListener("orientationchange", resizeMap);
+    };
+  }, [map, panelOpen, mobileDrawerOpen]);
 
   useEffect(() => {
     if (routeCoordinates.length > 1) {
@@ -1109,7 +1132,7 @@ function App() {
           lat: coords.latitude,
           lng: coords.longitude,
         };
-        selectLocation(location, false, true);
+        selectLocation(location, false, false);
         if (saveAs) {
           setSavedPlaces((current) => ({ ...current, [saveAs]: location }));
           setEditingCommutePlace("");
@@ -1120,7 +1143,13 @@ function App() {
       },
       (error) => {
         setGpsStatus("error");
-        setGpsMessage(error.code === error.PERMISSION_DENIED ? "Location permission was denied." : "Could not get your location.");
+        setGpsMessage(
+          error.code === error.PERMISSION_DENIED
+            ? "Location permission was denied. Enable location access to continue."
+            : error.code === error.TIMEOUT
+              ? "Location timed out. Try again in an open area."
+              : "Could not get your location. Try again.",
+        );
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
     );
@@ -1736,7 +1765,7 @@ function App() {
         )}
 
         <section className={`map-panel ${scanEnabled || pickMode ? "map-pick-mode" : ""}`} aria-label="Interactive map of Tamil Nadu">
-          <MapContainer center={DEFAULT_MAP_CENTER} tap={false} doubleClickZoom={false} zoom={13} zoomControl={false} className={`leaflet-map ${mapStyle === "radar" ? "dark-radar-map" : ""}`} scrollWheelZoom>
+          <MapContainer center={DEFAULT_MAP_CENTER} tap={false} touchZoom={true} dragging={true} doubleClickZoom={false} zoom={13} zoomControl={false} className={`leaflet-map ${mapStyle === "radar" ? "dark-radar-map" : ""}`} scrollWheelZoom>
             <TileLayer key={mapStyle} attribution={tileAttribution} url={tileUrl} maxNativeZoom={isSatellite ? 16 : 17} maxZoom={19} />
             <MapBehavior
               location={selectedLocation}
@@ -1746,6 +1775,9 @@ function App() {
               onPick={handleMapPick}
               onTap={handleMapTap}
               routeCoordinates={activeTool === "route" ? routeCoordinates : []}
+              panelOpen={panelOpen}
+              mobileDrawerOpen={mobileDrawerOpen}
+              flyRequest={flyRequest}
             />
             <RiskZones zones={activeMapZones} onZoneClick={handleZoneSelect} />
             {activeTool === "flood" && highRiskDetected && safeGround && (
