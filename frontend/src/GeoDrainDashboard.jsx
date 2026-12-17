@@ -558,6 +558,8 @@ function RainfallControl({ rainfall, onChange }) {
 
 function App() {
   const [backendStatus, setBackendStatus] = useState("checking");
+  const [statusPopoverOpen, setStatusPopoverOpen] = useState(false);
+  const [statusStripVisible, setStatusStripVisible] = useState(true);
   const [mapStyle, setMapStyle] = useState("radar");
   const [theme, setTheme] = useState("dark");
   const [recenterRequest, setRecenterRequest] = useState(0);
@@ -619,6 +621,15 @@ function App() {
   const [placeRouteOrigin, setPlaceRouteOrigin] = useState(DEFAULT_LOCATION);
   const [heavyRainTest, setHeavyRainTest] = useState(false);
   const [mapHintVisible, setMapHintVisible] = useState(() => readLocalValue("geodrain-map-hint-dismissed", false) !== true);
+
+  useEffect(() => {
+    if (backendStatus === "connected") {
+      setStatusStripVisible(true);
+      const timeoutId = window.setTimeout(() => setStatusStripVisible(false), 2000);
+      return () => window.clearTimeout(timeoutId);
+    }
+    setStatusStripVisible(true);
+  }, [backendStatus]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1319,9 +1330,14 @@ function App() {
   const commuteText = language === "ta"
     ? { home: "வீடு", work: "கல்லூரி / வேலை", flood: "வெள்ளச் சோதனை", route: "பாதுகாப்பான வழி", report: "நீர் புகார்", fix: "பகுதி சீரமைப்பு", smooth: "சாலை சீராக உள்ளது", caution: "மழை அபாயம்" }
     : { home: "Home", work: "Work / College", flood: "Flood Check", route: "Safe Route", report: "Report Water", fix: "Fix Area", smooth: "Smooth Ride: Roads Dry", caution: "Caution: Heavy Rain Risk" };
+  const backendStatusText = backendStatus === "connected"
+    ? "Live • Connected"
+    : backendStatus === "offline"
+      ? "Offline"
+      : "Server waking up...";
 
   return (
-    <div className={`app-shell antialiased theme-${theme}`}>
+    <div className={`app-shell antialiased theme-${theme} ${statusStripVisible ? "backend-strip-visible" : ""}`}>
       <header className="topbar">
         <a className="brand" href="#home" aria-label="GeoDrain AI home">
           <span className="brand-mark" aria-hidden="true"><Activity size={21} strokeWidth={2.2} /></span>
@@ -1330,19 +1346,35 @@ function App() {
             <span className="brand-subtitle">— Tamil Nadu Flood &amp; Road Resilience</span>
           </span>
         </a>
+        <div className={`connection-status status-${backendStatus}`}>
+          <button
+            className="backend-status-dot"
+            type="button"
+            aria-label={backendStatusText}
+            aria-expanded={statusPopoverOpen}
+            title={backendStatusText}
+            onClick={() => setStatusPopoverOpen((open) => !open)}
+            onBlur={() => setStatusPopoverOpen(false)}
+          >
+            <span className="status-dot" aria-hidden="true" />
+          </button>
+          {statusPopoverOpen && (
+            <span className="backend-status-popover" role="tooltip">{backendStatusText}</span>
+          )}
+        </div>
         <div className="topbar-actions">
           <button className="theme-toggle desktop-theme-toggle" type="button" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}<span>{theme === "dark" ? "Light" : "Dark"}</span></button>
           <button className="pitch-demo-button" type="button" onClick={startPitchDemo}><Compass size={15} />Quick Tour</button>
           <button className="download-report-button" type="button" onClick={downloadActionReport}><Download size={15} /><span>Download Action Report</span></button>
           <div className="civic-score-badge" title={`${civicPoints} local Civic Helper points`}><span>🌱</span><strong>{civicRank}</strong><small>{civicPoints}</small></div>
         </div>
-        <div className={`connection-status status-${backendStatus}`} role="status" aria-live="polite">
-          <span className="status-dot" />
-          {backendStatus === "connected" && <Check size={14} />}
-          {backendStatus === "offline" && <WifiOff size={14} />}
-          {backendStatus === "checking" ? "Checking backend" : backendStatus === "connected" ? "Backend Connected" : "Backend Offline"}
-        </div>
       </header>
+      {statusStripVisible && (
+        <div className={`backend-status-strip status-strip-${backendStatus}`} role="status" aria-live="polite">
+          <span className="status-strip-dot" aria-hidden="true" />
+          {backendStatusText}
+        </div>
+      )}
 
       <nav className="location-toolbar" aria-label="Tamil Nadu locations">
         <div className="location-search-row">
