@@ -1,5 +1,6 @@
 import json
 import math
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -30,6 +31,10 @@ def fetch_json(url, timeout=5, data=None, headers=None):
         return json.loads(response.read().decode("utf-8"))
 
 
+_WEATHER_CACHE = {}
+_WEATHER_CACHE_TTL = 300
+
+
 def get_live_weather(lat, lng):
     query = urllib.parse.urlencode(
         {
@@ -40,8 +45,34 @@ def get_live_weather(lat, lng):
             "forecast_days": 1,
         }
     )
+    cache_key = (round(float(lat), 2), round(float(lng), 2))
+    now_ts = time.monotonic()
+    cached_entry = _WEATHER_CACHE.get(cache_key)
     try:
-        payload = fetch_json(f"{OPEN_METEO_FORECAST}?{query}", timeout=5)
+        if cached_entry and (now_ts - cached_entry[0]) < _WEATHER_CACHE_TTL:
+            payload = cached_entry[1]
+        else:
+            last_err = None
+            payload = None
+            for attempt in range(2):
+                try:
+                    payload = fetch_json(f"{OPEN_METEO_FORECAST}?{query}", timeout=12)
+                    break
+                except (OSError, ValueError) as req_err:
+                    last_err = req_err
+                    if getattr(req_err, "code", None) == 429:
+                        break
+                    if attempt == 0:
+                        time.sleep(0.5)
+            if payload is None:
+                if cached_entry:
+                    payload = cached_entry[1]
+                else:
+                    raise last_err if last_err is not None else OSError("Empty weather response")
+            elif isinstance(payload, dict):
+                if len(_WEATHER_CACHE) > 200:
+                    _WEATHER_CACHE.clear()
+                _WEATHER_CACHE[cache_key] = (now_ts, payload)
         current = payload.get("current", {})
         hourly = payload.get("hourly", {})
         hourly_times = hourly.get("time", [])
@@ -85,7 +116,8 @@ def get_live_weather(lat, lng):
             "lat": lat,
             "lng": lng,
         }
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError) as weather_err:
+        print(f"[weather] Open-Meteo fallback: {weather_err}", flush=True)
         return {
             "status": "fallback",
             "weather_status": "OFFLINE",
@@ -118,36 +150,96 @@ def search_locations(query):
         or normalized in location["name"].casefold()
         or normalized in location["district"].casefold()
     ]
+    tn_states = ("tamil nadu", "tamilnadu", "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u0ba8\u0bbe\u0b9f\u0bc1")
+    non_tn_states = ("kerala", "karnataka", "andhra pradesh", "telangana")
     remote = []
     if normalized:
-        params = urllib.parse.urlencode(
-            {"q": f"{query.strip()}, Tamil Nadu, India", "format": "jsonv2", "addressdetails": 1, "limit": 8}
-        )
+        clean_query = query.strip()
+        has_tamil = any("\u0b80" <= ch <= "\u0bff" for ch in clean_query)
+        photon_query = {"q": clean_query, "limit": 10, "bbox": "76.0,8.0,80.4,13.6"}
+        if not has_tamil:
+            photon_query["lang"] = "en"
         try:
-            payload = fetch_json(
-                f"{NOMINATIM_SEARCH}?{params}",
-                timeout=6,
+            photon_payload = fetch_json(
+                f"https://photon.komoot.io/api/?{urllib.parse.urlencode(photon_query)}",
+                timeout=5,
                 headers={"Accept-Language": "en"},
             )
-            for result in payload:
-                address = result.get("address", {})
-                if address.get("state", "").casefold() not in ("tamil nadu", "tamilnadu", "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u0ba8\u0bbe\u0b9f\u0bc1"):
+            for feature in photon_payload.get("features", []):
+                props = feature.get("properties", {})
+                coords = feature.get("geometry", {}).get("coordinates", [])
+                if len(coords) < 2:
                     continue
-                name = result.get("name") or result.get("display_name", "Tamil Nadu place").split(",")[0]
+                lng, lat = float(coords[0]), float(coords[1])
+                if not (8.0 <= lat <= 13.6 and 76.0 <= lng <= 80.4):
+                    continue
+                cc = str(props.get("countrycode", "")).upper()
+                if cc and cc != "IN":
+                    continue
+                state = str(props.get("state", "")).strip()
+                state_cf = state.casefold()
+                if any(other in state_cf for other in non_tn_states):
+                    continue
+                name = str(
+                    props.get("name") or props.get("street") or props.get("district") or props.get("city") or ""
+                ).strip()
+                if not name:
+                    continue
+                parts = []
+                for part in (props.get("district") or props.get("locality") or props.get("street"), props.get("city") or props.get("county") or state):
+                    text = str(part or "").strip()
+                    if text and text.casefold() != name.casefold() and text.casefold() not in [p.casefold() for p in parts]:
+                        parts.append(text)
                 remote.append(
                     {
                         "name": name,
-                        "district": address.get("state_district") or address.get("county") or "Tamil Nadu",
-                        "lat": float(result["lat"]),
-                        "lng": float(result["lon"]),
-                        "source": "geocoding",
-                        "admin1": address.get("state", ""),
+                        "district": ", ".join(parts) or "Tamil Nadu",
+                        "lat": lat,
+                        "lng": lng,
+                        "source": "photon",
+                        "admin1": state,
                     }
                 )
         except (OSError, ValueError, KeyError, TypeError):
             remote = []
 
-    remote.sort(key=lambda result: (result["admin1"] != "Tamil Nadu", result["name"].casefold()))
+        if len(remote) < 4:
+            q_text = clean_query if "tamil nadu" in normalized else f"{clean_query}, Tamil Nadu, India"
+            params = urllib.parse.urlencode(
+                {"q": q_text, "format": "jsonv2", "addressdetails": 1, "limit": 8}
+            )
+            try:
+                payload = fetch_json(
+                    f"{NOMINATIM_SEARCH}?{params}",
+                    timeout=6,
+                    headers={"Accept-Language": "en"},
+                )
+                for result in payload:
+                    address = result.get("address", {})
+                    state = str(address.get("state", "")).strip()
+                    state_cf = state.casefold()
+                    if any(other in state_cf for other in non_tn_states):
+                        continue
+                    lat, lng = float(result["lat"]), float(result["lon"])
+                    if not (8.0 <= lat <= 13.6 and 76.0 <= lng <= 80.4):
+                        continue
+                    if state_cf and state_cf not in tn_states:
+                        continue
+                    name = result.get("name") or result.get("display_name", "Tamil Nadu place").split(",")[0]
+                    remote.append(
+                        {
+                            "name": name,
+                            "district": address.get("suburb") or address.get("city") or address.get("state_district") or address.get("county") or "Tamil Nadu",
+                            "lat": lat,
+                            "lng": lng,
+                            "source": "geocoding",
+                            "admin1": state,
+                        }
+                    )
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+
+    remote.sort(key=lambda result: (str(result.get("admin1", "")).casefold() not in tn_states,))
     combined = presets + remote
     unique = []
     seen = set()
@@ -265,19 +357,36 @@ def _overpass_roads(lat, lng):
 
 
 def _fallback_roads(lat, lng, location_name):
+    import re
+
+    raw_name = str(location_name or "").strip()
+    if not raw_name or raw_name.lower().startswith(("finding nearby", "selected ")):
+        base_name = "Local Area"
+    else:
+        base_name = raw_name.split(",")[0].split("·")[0].strip()
+        old_suffix = (
+            r"(?:\s+(?:Central Junction|North Link Road|South Market Road|East Service Road|"
+            r"West Lake Road|Northeast Sector|Southwest Sector|Southeast Link Road|"
+            r"Northwest Main Road|Outer Ring Sector))+$"
+        )
+        base_name = re.sub(old_suffix, "", base_name, flags=re.IGNORECASE).strip()
+        if len(base_name) > 28:
+            base_name = base_name[:28].rsplit(" ", 1)[0].strip() or base_name[:28]
+        if not base_name:
+            base_name = "Local Area"
+
     offsets = [
         (0.000, 0.000), (0.008, 0.000), (-0.008, 0.000), (0.000, 0.009),
         (0.000, -0.009), (0.006, 0.007), (-0.006, -0.007),
         (0.006, -0.007), (-0.006, 0.007), (0.012, 0.003),
     ]
     directions = [
-        "Central Junction", "North Link Road", "South Market Road", "East Service Road",
-        "West Lake Road", "Northeast Sector", "Southwest Sector", "Southeast Link Road",
-        "Northwest Main Road", "Outer Ring Sector",
+        "Central", "North", "South", "East", "West",
+        "North-East", "South-West", "South-East", "North-West", "Outer Area",
     ]
     return [
         {
-            "name": f"{location_name} {name}",
+            "name": f"{base_name} · {name}",
             "lat": clamp(lat + delta_lat, 8.0, 13.6),
             "lng": clamp(lng + delta_lng, 76.0, 80.4),
         }

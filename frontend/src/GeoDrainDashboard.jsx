@@ -72,7 +72,7 @@ const QUICK_LOCATIONS = [
 const DEFAULT_MAP_CENTER = [DEFAULT_LOCATION.lat, DEFAULT_LOCATION.lng];
 const riskColors = { HIGH: "#d84b45", MEDIUM: "#d99a22", LOW: "#27845b" };
 const tools = [
-  { id: "flood", number: "01", label: "Flood Risk Simulator", description: "Rainfall and local flood exposure", icon: CloudRain },
+  { id: "flood", number: "01", label: "Rain & Flood Check", description: "Rainfall and local flood exposure", icon: CloudRain },
   { id: "route", number: "02", label: "Safe Route Finder", description: "Compare road and flood risk", icon: Route },
   { id: "report", number: "03", label: "Report Blocked Drain", description: "Flag an issue for the community", icon: Waves },
   { id: "planner", number: "04", label: "City Planner Mode", description: "Review resilience priorities", icon: Building2 },
@@ -82,6 +82,110 @@ const rainfallPresets = [
   { label: "Heavy (80mm)", value: 80 },
   { label: "Cyclone (160mm)", value: 160 },
 ];
+
+async function fetchOpenMeteoFallback(lat, lng, signal) {
+  const params = new URLSearchParams({
+    latitude: Number(lat).toFixed(4),
+    longitude: Number(lng).toFixed(4),
+    current: "temperature_2m,precipitation,rain,relative_humidity_2m",
+    hourly: "precipitation,temperature_2m",
+    forecast_days: "1",
+  });
+  const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params.toString()}`, { signal });
+  if (!response.ok) throw new Error("Open-Meteo fallback failed");
+  const payload = await response.json();
+  const current = payload?.current || {};
+  const hourly = payload?.hourly || {};
+  const times = Array.isArray(hourly.time) ? hourly.time : [];
+  const rains = Array.isArray(hourly.precipitation) ? hourly.precipitation : [];
+  const temps = Array.isArray(hourly.temperature_2m) ? hourly.temperature_2m : [];
+  const hourly_forecast = times.slice(0, 24).map((time, index) => {
+    const rainValue = index < rains.length ? rains[index] : 0;
+    const tempValue = index < temps.length ? temps[index] : null;
+    return {
+      time,
+      rain_mm: rainValue,
+      temp_c: tempValue,
+      predicted_risk_score: Math.round(Math.max(0, Math.min(100, Number(rainValue || 0) * 1.8 + 18))),
+    };
+  });
+  const precipitation = current.precipitation ?? null;
+  const rain = current.rain ?? precipitation;
+  return {
+    status: "ok",
+    weather_status: "LIVE",
+    temperature_c: current.temperature_2m ?? null,
+    rain_mm: rain,
+    precipitation_mm: precipitation,
+    humidity_percent: current.relative_humidity_2m ?? null,
+    hourly_forecast,
+    source: "Open-Meteo (direct)",
+    lat,
+    lng,
+  };
+}
+
+async function loadLiveWeatherWithFallback(lat, lng, signal) {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/weather/live?lat=${lat}&lng=${lng}`, { signal });
+    if (response.ok) {
+      const data = await response.json();
+      if (data?.weather_status === "LIVE") return data;
+    }
+  } catch (error) {
+    if (error?.name === "AbortError") throw error;
+  }
+  return fetchOpenMeteoFallback(lat, lng, signal);
+}
+
+const UI_TEXT = {
+  en: {
+    home: "Home",
+    work: "Work / College",
+    flood: "Flood Check",
+    route: "Safe Route",
+    report: "Report Water",
+    fix: "Fix Area",
+    dry: "Road Status: Clear / Dry",
+    risk: "Road Status: Risk",
+    search: "Search any TN village, town or road...",
+    gps: "My GPS",
+    quickTour: "Quick Tour",
+    toolFlood: "Rain & Flood Check",
+    toolRoute: "Safe Route Finder",
+    toolReport: "Report Blocked Drain",
+    toolPlanner: "City Planner Mode",
+    checkWeather: "Check Live Weather",
+    checkingWeather: "Checking weather...",
+    liveRain: "Live Rain",
+    floodProne: "Flood-Prone Areas",
+    lowestGround: "Lowest Ground",
+    drainStatus: "Drain Status",
+  },
+  ta: {
+    home: "வீடு",
+    work: "வேலை / கல்லூரி",
+    flood: "வெள்ளச் சோதனை",
+    route: "பாதுகாப்பான வழி",
+    report: "நீர் புகார்",
+    fix: "பகுதி பழுது",
+    dry: "சாலை நிலை: தெளிவாக / உலர்ந்தது",
+    risk: "சாலை நிலை: மழை அபாயம்",
+    search: "தமிழ்நாட்டின் கிராமம், நகரம் அல்லது தெருவைத் தேடுங்கள்...",
+    gps: "என் GPS",
+    quickTour: "விரைவு வழிகாட்டி",
+    toolFlood: "மழை & வெள்ளச் சோதனை",
+    toolRoute: "பாதுகாப்பான வழி",
+    toolReport: "குடிநீர் / வடிகால் புகார்",
+    toolPlanner: "நகர திட்டமிடல்",
+    checkWeather: "நேரடி வானிலை சரிபார்",
+    checkingWeather: "வானிலை சரிபார்க்கிறது...",
+    liveRain: "நேரடி மழை",
+    floodProne: "வெள்ளம் அதிகம் உள்ள பகுதிகள்",
+    lowestGround: "மிகக் குறைந்த தரை",
+    drainStatus: "வடிகால் நிலை",
+  },
+};
 const ISSUE_TYPES = [
   "Plastic/Garbage Clog",
   "Overflowing Storm Drain",
@@ -355,6 +459,22 @@ function escapeHtml(value) {
   })[character]);
 }
 
+const LOCAL_TN_POIS = [
+  { name: "Francis Xavier Engineering College (FXEC)", district: "College · Vannarpettai, Tirunelveli", lat: 8.7313585, lng: 77.7241686, source: "local", aliases: ["fx", "fxec", "francis xavier", "francis xavier college", "francis xavier engineering college", "vannarpettai"] },
+  { name: "Chennai T. Nagar", district: "Chennai", lat: 13.0418, lng: 80.2341, source: "local", aliases: ["chennai", "t nagar", "tnagar"] },
+  { name: "Tirunelveli", district: "Tirunelveli", lat: 8.7139, lng: 77.7567, source: "local", aliases: ["nellai", "tvl"] },
+  { name: "Madurai", district: "Madurai", lat: 9.9252, lng: 78.1198, source: "local", aliases: ["madurai"] },
+  { name: "Coimbatore", district: "Coimbatore", lat: 11.0168, lng: 76.9558, source: "local", aliases: ["kovai", "cbe"] },
+  { name: "Trichy", district: "Tiruchirappalli", lat: 10.7905, lng: 78.7047, source: "local", aliases: ["tiruchirappalli", "trichy"] },
+  { name: "Salem", district: "Salem", lat: 11.6643, lng: 78.1460, source: "local", aliases: ["salem"] },
+  { name: "Thanjavur", district: "Thanjavur", lat: 10.7870, lng: 79.1378, source: "local", aliases: ["tanjore", "thanjavur"] },
+  { name: "Thoothukudi", district: "Thoothukudi", lat: 8.7642, lng: 78.1348, source: "local", aliases: ["tuticorin", "thoothukudi"] },
+  { name: "Nagercoil", district: "Kanniyakumari", lat: 8.1833, lng: 77.4119, source: "local", aliases: ["nagercoil", "kanniyakumari", "kanyakumari"] },
+  { name: "Erode", district: "Erode", lat: 11.3410, lng: 77.7172, source: "local", aliases: ["erode"] },
+  { name: "Vellore", district: "Vellore", lat: 12.9165, lng: 79.1325, source: "local", aliases: ["vellore"] },
+  { name: "Avadi", district: "Tiruvallur", lat: 13.1770, lng: 80.0975, source: "local", aliases: ["avadi", "tiruvallur"] },
+];
+
 function LocationSearch({ id, value, onSelect, placeholder, label }) {
   const [query, setQuery] = useState(value?.name || "");
   const [results, setResults] = useState([]);
@@ -363,7 +483,7 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
 
   useEffect(() => {
     setQuery(value?.name || "");
-  }, [value]);
+  }, [value?.name, value?.lat, value?.lng]);
 
   useEffect(() => {
     const searchTerm = query.trim();
@@ -374,27 +494,206 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
     }
 
     const controller = new AbortController();
+    let backendController = null;
+    let backendTimeoutId = null;
+
     const timeoutId = window.setTimeout(() => {
       setSearching(true);
+
+      const isNonTnState = (stateText) => {
+        const s = String(stateText || "").trim().toLowerCase();
+        return ["kerala", "karnataka", "andhra pradesh", "telangana"].some((other) => s.includes(other));
+      };
+      const isTnState = (stateText) => {
+        const s = String(stateText || "").trim().toLowerCase();
+        return s === "tamil nadu" || s === "tamilnadu" || s.includes("தமிழ்நாடு");
+      };
+      const typeLabels = {
+        college: "College",
+        university: "University",
+        school: "School",
+        hospital: "Hospital",
+        clinic: "Clinic",
+        mall: "Mall",
+        marketplace: "Market",
+        place_of_worship: "Worship place",
+        bus_station: "Bus stand",
+        bus_stop: "Bus stop",
+        station: "Railway station",
+        theatre: "Theatre",
+        bank: "Bank",
+        restaurant: "Restaurant",
+        hotel: "Hotel",
+        office: "Office",
+        commercial: "Commercial",
+        government: "Govt. office",
+      };
+      const buildPhotonItems = (features) => {
+        const items = [];
+        for (const feature of features || []) {
+          const props = feature?.properties || {};
+          const coords = feature?.geometry?.coordinates || [];
+          if (coords.length < 2) continue;
+          const lng = Number(coords[0]);
+          const lat = Number(coords[1]);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+          if (lat < 8.0 || lat > 13.6 || lng < 76.0 || lng > 80.4) continue;
+          if (props.countrycode && String(props.countrycode).toUpperCase() !== "IN") continue;
+          if (isNonTnState(props.state)) continue;
+          const name = String(
+            props.name || props.street || props.district || props.city || props.county || "",
+          ).trim();
+          if (!name) continue;
+          const rawParts = [
+            props.district || props.locality || props.street,
+            props.city || props.county || props.state,
+          ];
+          const uniqueParts = [];
+          for (const part of rawParts) {
+            const clean = String(part || "").trim();
+            if (!clean || clean.toLowerCase() === name.toLowerCase()) continue;
+            if (!uniqueParts.some((existing) => existing.toLowerCase() === clean.toLowerCase())) {
+              uniqueParts.push(clean);
+            }
+          }
+          const typeText = typeLabels[String(props.osm_value || "").toLowerCase()] || "";
+          if (typeText && !name.toLowerCase().includes(typeText.toLowerCase())) {
+            uniqueParts.unshift(typeText);
+          }
+          items.push({
+            name,
+            district: uniqueParts.join(" · ") || "Tamil Nadu",
+            lat,
+            lng,
+            source: "photon",
+            _tn: isTnState(props.state) ? 0 : 1,
+          });
+        }
+        return items;
+      };
+      const mergeUnique = (primary, secondary) => {
+        const seen = new Set();
+        const merged = [];
+        for (const item of [...primary, ...secondary]) {
+          if (!item || !item.name) continue;
+          const lat = Number(item.lat);
+          const lng = Number(item.lng);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+          const key = `${String(item.name).trim().toLowerCase()}|${lat.toFixed(2)}|${lng.toFixed(2)}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const { _tn, ...clean } = item;
+          merged.push({ ...clean, lat, lng });
+        }
+        return merged.slice(0, 10);
+      };
+      const fetchPhoton = (qText, limitNum) =>
+        fetch(
+          `https://photon.komoot.io/api/?q=${encodeURIComponent(qText)}&limit=${limitNum}&bbox=76.0,8.0,80.4,13.6`,
+          { signal: controller.signal },
+        )
+          .then((response) => {
+            if (!response.ok) throw new Error(`Photon HTTP ${response.status}`);
+            return response.json();
+          })
+          .then((data) => buildPhotonItems(data?.features));
+
+      let photonItems = [];
+      let backendItems = [];
+      let photonDone = false;
+      let photonFallbackDone = true;
+      let backendDone = false;
+
+      const qLower = searchTerm.toLowerCase();
+      const qWords = qLower.split(/\s+/).filter((w) => w.length >= 2);
+      const localMatches = LOCAL_TN_POIS.filter((item) => {
+        const haystack = [item.name, item.district, ...(item.aliases || [])].join(" ").toLowerCase();
+        return haystack.includes(qLower) || (qWords.length > 1 && qWords.every((w) => haystack.includes(w)));
+      }).map(({ aliases, ...clean }) => clean);
+
+      const flush = () => {
+        if (controller.signal.aborted) return;
+        const sortedPhoton = [...photonItems].sort((a, b) => (a._tn ?? 1) - (b._tn ?? 1));
+        const merged = mergeUnique([...localMatches, ...sortedPhoton], backendItems);
+        setResults(merged);
+        if ((photonDone && merged.length > 0) || (photonDone && photonFallbackDone && backendDone)) {
+          setSearching(false);
+        }
+      };
+
+      if (localMatches.length > 0) {
+        flush();
+      }
+
+      fetchPhoton(searchTerm, 15)
+        .then((primaryItems) => {
+          photonItems = primaryItems;
+          photonDone = true;
+          if (
+            primaryItems.length < 4 &&
+            searchTerm.length >= 3 &&
+            !searchTerm.toLowerCase().includes("tamil nadu") &&
+            !controller.signal.aborted
+          ) {
+            photonFallbackDone = false;
+            flush();
+            return fetchPhoton(`${searchTerm} Tamil Nadu`, 12)
+              .then((extraItems) => {
+                photonItems = [...primaryItems, ...extraItems];
+              })
+              .catch((err) => {
+                if (err?.name !== "AbortError") console.warn("Photon TN fallback error:", err);
+              })
+              .finally(() => {
+                photonFallbackDone = true;
+                flush();
+              });
+          }
+          flush();
+          return undefined;
+        })
+        .catch((err) => {
+          if (err?.name !== "AbortError") console.warn("Photon search error:", err);
+          photonItems = [];
+          photonDone = true;
+          photonFallbackDone = true;
+          flush();
+        });
+
+      backendController = new AbortController();
+      backendTimeoutId = window.setTimeout(() => {
+        if (backendController) backendController.abort();
+      }, 4000);
+
       fetch(`${API_BASE_URL}/api/locations/search?q=${encodeURIComponent(searchTerm)}`, {
-        signal: controller.signal,
+        signal: backendController.signal,
       })
         .then((response) => {
-          if (!response.ok) throw new Error("Location search failed");
+          if (!response.ok) throw new Error(`Backend search HTTP ${response.status}`);
           return response.json();
         })
-        .then((data) => setResults(data.results || []))
-        .catch((error) => {
-          if (error.name !== "AbortError") setResults([]);
+        .then((data) => {
+          backendItems = Array.isArray(data?.results) ? data.results : [];
+        })
+        .catch((err) => {
+          if (err?.name !== "AbortError") console.warn("Backend search error:", err);
+          backendItems = [];
         })
         .finally(() => {
-          if (!controller.signal.aborted) setSearching(false);
+          if (backendTimeoutId) {
+            window.clearTimeout(backendTimeoutId);
+            backendTimeoutId = null;
+          }
+          backendDone = true;
+          flush();
         });
-    }, 220);
+    }, 260);
 
     return () => {
       window.clearTimeout(timeoutId);
+      if (backendTimeoutId) window.clearTimeout(backendTimeoutId);
       controller.abort();
+      if (backendController) backendController.abort();
     };
   }, [open, query]);
 
@@ -422,32 +721,61 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
         onBlur={() => window.setTimeout(() => setOpen(false), 160)}
       />
       {searching && <LoaderCircle size={14} className="loading-icon" />}
-      {open && results.length > 0 && (
+      {open && (results.length > 0 || query.trim().length >= 2) && (
         <div className="location-suggestions" role="listbox">
-          {results.map((result, index) => (
-            <button
-              key={`${result.lat}-${result.lng}-${index}`}
-              type="button"
-              role="option"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => chooseLocation(result)}
-            >
-              <MapPin size={14} />
-              <span><strong>{result.name}</strong><small>{result.district || "Tamil Nadu"}</small></span>
-            </button>
-          ))}
+          {results.length > 0 ? (
+            results.map((result, index) => (
+              <button
+                key={`${result.lat}-${result.lng}-${index}`}
+                type="button"
+                role="option"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => chooseLocation(result)}
+              >
+                <MapPin size={14} />
+                <span><strong>{result.name}</strong><small>{result.district || "Tamil Nadu"}</small></span>
+              </button>
+            ))
+          ) : searching ? (
+            <div className="location-suggestion-status" role="status">Searching Tamil Nadu places...</div>
+          ) : (
+            <div className="location-suggestion-status" role="status">Not listed on OpenStreetMap yet. Try a nearby area (e.g. Vannarpettai) or tap Use map location / GPS.</div>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-function MapBehavior({ location, scanEnabled, pickMode, onScan, onPick, onTap, routeCoordinates }) {
+function MapBehavior({ location, scanEnabled, pickMode, onScan, onPick, onTap, routeCoordinates, panelOpen, mobileDrawerOpen, flyRequest }) {
   const map = useMap();
 
   useEffect(() => {
-    map.flyTo([location.lat, location.lng], 13, { duration: 0.6 });
+    map.flyTo([location.lat, location.lng], 15, { duration: 0.6 });
   }, [map, location.lat, location.lng]);
+
+  useEffect(() => {
+    if (flyRequest > 0) {
+      map.flyTo([location.lat, location.lng], 16, { duration: 0.7 });
+    }
+  }, [map, flyRequest, location.lat, location.lng]);
+
+  useEffect(() => {
+    const resizeMap = () => {
+      window.requestAnimationFrame(() => {
+        map.invalidateSize({ pan: false });
+      });
+    };
+    resizeMap();
+    const timeoutId = window.setTimeout(resizeMap, 320);
+    window.addEventListener("resize", resizeMap);
+    window.addEventListener("orientationchange", resizeMap);
+    return () => {
+      window.clearTimeout(timeoutId);
+      window.removeEventListener("resize", resizeMap);
+      window.removeEventListener("orientationchange", resizeMap);
+    };
+  }, [map, panelOpen, mobileDrawerOpen]);
 
   useEffect(() => {
     if (routeCoordinates.length > 1) {
@@ -526,7 +854,7 @@ function RainfallControl({ rainfall, onChange }) {
   return (
     <>
       <div className="rainfall-heading">
-        <div><h2>Rainfall simulator</h2><p>Adjust rainfall to update risk</p></div>
+        <div><h2>Rain test slider</h2><p>{rainfall === 0 ? "0 mm = dry baseline (no simulation)" : `Testing ${rainfall} mm rain (demo only)`}</p></div>
         <strong>{rainfall}<span> mm</span></strong>
       </div>
       <label className="visually-hidden" htmlFor="rainfall-slider">Simulated rainfall in millimeters</label>
@@ -558,11 +886,13 @@ function RainfallControl({ rainfall, onChange }) {
 
 function App() {
   const [backendStatus, setBackendStatus] = useState("checking");
-  const [mapStyle, setMapStyle] = useState("radar");
-  const [theme, setTheme] = useState("dark");
+  const [statusPopoverOpen, setStatusPopoverOpen] = useState(false);
+  const [statusStripVisible, setStatusStripVisible] = useState(true);
+  const [mapStyle, setMapStyle] = useState("street");
+  const [theme, setTheme] = useState("light");
   const [recenterRequest, setRecenterRequest] = useState(0);
   const [flyRequest, setFlyRequest] = useState(0);
-  const [rainfall, setRainfall] = useState(50);
+  const [rainfall, setRainfall] = useState(0);
   const [activeTool, setActiveTool] = useState("flood");
   const [panelOpen, setPanelOpen] = useState(true);
   const [selectedLocation, setSelectedLocation] = useState(DEFAULT_LOCATION);
@@ -601,10 +931,11 @@ function App() {
   const [plannerStatus, setPlannerStatus] = useState("idle");
   const [plannerError, setPlannerError] = useState("");
   const [demoStep, setDemoStep] = useState(0);
+  const [welcomeCard, setWelcomeCard] = useState(() => readLocalValue("geodrain-welcome-seen", false) ? 0 : 1);
   const [gpsStatus, setGpsStatus] = useState("idle");
   const [gpsMessage, setGpsMessage] = useState("");
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [language, setLanguage] = useState("en");
+  const [language, setLanguage] = useState(() => window.localStorage.getItem("geodrain-language") === "ta" ? "ta" : "en");
   const [savedPlaces, setSavedPlaces] = useState(() => {
     const raw = readLocalValue("geodrain-commute-places", {});
     const cleaned = {};
@@ -618,7 +949,32 @@ function App() {
   const [placeCard, setPlaceCard] = useState(null);
   const [placeRouteOrigin, setPlaceRouteOrigin] = useState(DEFAULT_LOCATION);
   const [heavyRainTest, setHeavyRainTest] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
+  const liveRainfallMm = (() => {
+    if (!weather || weatherStatus !== "live") return 0;
+    const rain = Number(weather?.rain_mm ?? 0);
+    const precip = Number(weather?.precipitation_mm ?? 0);
+    const value = Math.max(Number.isFinite(rain) ? rain : 0, Number.isFinite(precip) ? precip : 0);
+    return value >= 0 ? Math.min(200, Math.round(value)) : 0;
+  })();
+
+  useEffect(() => {
+    if (!demoMode) {
+      if (heavyRainTest) setHeavyRainTest(false);
+      if (demoStep > 0) setDemoStep(0);
+      setRainfall(liveRainfallMm);
+    }
+  }, [demoMode, liveRainfallMm, heavyRainTest, demoStep]);
   const [mapHintVisible, setMapHintVisible] = useState(() => readLocalValue("geodrain-map-hint-dismissed", false) !== true);
+
+  useEffect(() => {
+    if (backendStatus === "connected") {
+      setStatusStripVisible(true);
+      const timeoutId = window.setTimeout(() => setStatusStripVisible(false), 2000);
+      return () => window.clearTimeout(timeoutId);
+    }
+    setStatusStripVisible(true);
+  }, [backendStatus]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -637,16 +993,10 @@ function App() {
   useEffect(() => {
     const controller = new AbortController();
     setWeatherStatus("loading");
-    fetch(`${API_BASE_URL}/api/weather/live?lat=${selectedLocation.lat}&lng=${selectedLocation.lng}`, {
-      signal: controller.signal,
-    })
-      .then((response) => {
-        if (!response.ok) throw new Error("Weather request failed");
-        return response.json();
-      })
+    loadLiveWeatherWithFallback(selectedLocation.lat, selectedLocation.lng, controller.signal)
       .then((data) => {
         setWeather(data);
-        setWeatherStatus(data.weather_status === "LIVE" ? "live" : "offline");
+        setWeatherStatus(data?.weather_status === "LIVE" ? "live" : "offline");
       })
       .catch((error) => {
         if (error.name !== "AbortError") {
@@ -761,6 +1111,11 @@ function App() {
   }, []);
 
   useEffect(() => {
+    document.documentElement.lang = language;
+    window.localStorage.setItem("geodrain-language", language);
+  }, [language]);
+
+  useEffect(() => {
     const themeColor = document.querySelector('meta[name="theme-color"]');
     themeColor?.setAttribute("content", theme === "dark" ? "#0b1220" : "#f6f8f6");
   }, [theme]);
@@ -829,7 +1184,27 @@ function App() {
             : current);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        const fallbackName = `Area (${Number(point.lat).toFixed(3)}°N, ${Number(point.lng).toFixed(3)}°E)`;
+        const replaceIfFinding = (current) =>
+          current && distanceMeters(current, point) < 30 && String(current.name || "").startsWith("Finding nearby")
+            ? { ...current, name: fallbackName }
+            : current;
+        setSelectedLocation(replaceIfFinding);
+        setReportLocation(replaceIfFinding);
+        setRouteStart(replaceIfFinding);
+        setRouteEnd(replaceIfFinding);
+        setSavedPlaces((current) => Object.fromEntries(
+          Object.entries(current).map(([key, saved]) => [key, saved ? replaceIfFinding(saved) : saved]),
+        ));
+        if (pointKey) {
+          setPlaceCard((current) =>
+            current?.pointKey === pointKey && String(current?.name || "").startsWith("Finding nearby")
+              ? { ...current, name: fallbackName, needsScan: false }
+              : current,
+          );
+        }
+      });
   }
 
   function savePreferredPlace(key) {
@@ -947,7 +1322,7 @@ function App() {
     };
     setReportLocation(location);
     setSelectedLocation(location);
-    if (!skipFly) setFlyRequest((count) => count + 1);
+    setFlyRequest((count) => count + 1);
     setActiveTool("report");
     setReportTab("citizen");
     setPickMode(null);
@@ -1001,8 +1376,21 @@ function App() {
       setPanelOpen(true);
       setMobileDrawerOpen(true);
     } else if (shortcut === "safe-route") {
-      setRouteStart(savedPlaces.home || selectedLocation);
-      setRouteEnd(savedPlaces.work || QUICK_LOCATIONS[1]);
+      const startPoint = savedPlaces.home || selectedLocation;
+      const distToChennaiCentral = distanceMeters(startPoint, QUICK_LOCATIONS[1]);
+      const useChennaiCentral = distToChennaiCentral > 1500 && distToChennaiCentral < 25000;
+      setRouteStart(startPoint);
+      setRouteEnd(
+        savedPlaces.work ||
+          (useChennaiCentral
+            ? QUICK_LOCATIONS[1]
+            : {
+                name: `${startPoint.district || "Local"} City Point`,
+                district: startPoint.district || "Tamil Nadu",
+                lat: Number((startPoint.lat + 0.018).toFixed(5)),
+                lng: Number((startPoint.lng + 0.015).toFixed(5)),
+              }),
+      );
       setActiveTool("route");
       setPanelOpen(true);
       setMobileDrawerOpen(true);
@@ -1043,7 +1431,7 @@ function App() {
           lat: coords.latitude,
           lng: coords.longitude,
         };
-        selectLocation(location, false, true);
+        selectLocation(location, false, false);
         if (saveAs) {
           setSavedPlaces((current) => ({ ...current, [saveAs]: location }));
           setEditingCommutePlace("");
@@ -1054,7 +1442,13 @@ function App() {
       },
       (error) => {
         setGpsStatus("error");
-        setGpsMessage(error.code === error.PERMISSION_DENIED ? "Location permission was denied." : "Could not get your location.");
+        setGpsMessage(
+          error.code === error.PERMISSION_DENIED
+            ? "Location permission was denied. Enable location access to continue."
+            : error.code === error.TIMEOUT
+              ? "Location timed out. Try again in an open area."
+              : "Could not get your location. Try again.",
+        );
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
     );
@@ -1062,14 +1456,10 @@ function App() {
 
   function fetchWeather() {
     setWeatherStatus("loading");
-    fetch(`${API_BASE_URL}/api/weather/live?lat=${selectedLocation.lat}&lng=${selectedLocation.lng}`)
-      .then((response) => {
-        if (!response.ok) throw new Error("Weather request failed");
-        return response.json();
-      })
+    loadLiveWeatherWithFallback(selectedLocation.lat, selectedLocation.lng)
       .then((data) => {
         setWeather(data);
-        setWeatherStatus(data.weather_status === "LIVE" ? "live" : "offline");
+        setWeatherStatus(data?.weather_status === "LIVE" ? "live" : "offline");
       })
       .catch(() => {
         setWeather(null);
@@ -1219,7 +1609,17 @@ function App() {
     });
   }
 
+  function finishWelcome() {
+    window.localStorage.setItem("geodrain-welcome-seen", "true");
+    setWelcomeCard(0);
+  }
+
+  function openWelcomeTour() {
+    setWelcomeCard(1);
+  }
+
   function startPitchDemo() {
+    setWelcomeCard(0);
     setDemoStep(1);
     setSelectedLocation(DEFAULT_LOCATION);
     setReportLocation(DEFAULT_LOCATION);
@@ -1306,7 +1706,7 @@ function App() {
   const minElevation = zones.length ? Math.min(...zones.map((zone) => Number(zone.elevation_m)).filter(Number.isFinite)) : null;
   const drainageLoad = zones.length ? Math.min(100, Math.round(15 + rainfall * 0.42)) : null;
   const rideCaution = (summary?.high_risk_count || 0) > 0 || rainfall >= 80;
-  const civicRank = civicPoints >= 250 ? "Street Guardian" : civicPoints >= 75 ? "Water Watcher" : "Spotter";
+  const civicRank = civicPoints >= 250 ? "Guardian" : civicPoints >= 75 ? "Watcher" : "Spotter";
   const placeDepth = placeCard?.estimated_water_depth_cm;
   const placeVerdict = placeDepth == null
     ? "Checking road conditions…"
@@ -1316,12 +1716,25 @@ function App() {
         ? "Ankle-Deep Caution"
         : "Safe for Bikes & Cars";
   const placePulse = placeCard ? communityPulses[getPulseKey(placeCard)] || { clear: 0, water: 0 } : null;
-  const commuteText = language === "ta"
-    ? { home: "வீடு", work: "கல்லூரி / வேலை", flood: "வெள்ளச் சோதனை", route: "பாதுகாப்பான வழி", report: "நீர் புகார்", fix: "பகுதி சீரமைப்பு", smooth: "சாலை சீராக உள்ளது", caution: "மழை அபாயம்" }
-    : { home: "Home", work: "Work / College", flood: "Flood Check", route: "Safe Route", report: "Report Water", fix: "Fix Area", smooth: "Smooth Ride: Roads Dry", caution: "Caution: Heavy Rain Risk" };
+  const uiText = UI_TEXT[language];
+  const commuteText = {
+    home: language === "ta" ? "வீடு" : "Home",
+    work: uiText.work,
+    flood: uiText.flood,
+    route: uiText.route,
+    report: uiText.report,
+    fix: uiText.fix,
+    smooth: uiText.dry,
+    caution: uiText.risk,
+  };
+  const backendStatusText = backendStatus === "connected"
+    ? "Live • Connected"
+    : backendStatus === "offline"
+      ? "Offline"
+      : "Server waking up...";
 
   return (
-    <div className={`app-shell antialiased theme-${theme}`}>
+    <div className={`app-shell antialiased theme-${theme} ${statusStripVisible ? "backend-strip-visible" : ""}`}>
       <header className="topbar">
         <a className="brand" href="#home" aria-label="GeoDrain AI home">
           <span className="brand-mark" aria-hidden="true"><Activity size={21} strokeWidth={2.2} /></span>
@@ -1330,19 +1743,44 @@ function App() {
             <span className="brand-subtitle">— Tamil Nadu Flood &amp; Road Resilience</span>
           </span>
         </a>
+        <div className={`connection-status status-${backendStatus}`}>
+          <button
+            className="backend-status-dot"
+            type="button"
+            aria-label={backendStatusText}
+            aria-expanded={statusPopoverOpen}
+            title={backendStatusText}
+            onClick={() => setStatusPopoverOpen((open) => !open)}
+            onBlur={() => setStatusPopoverOpen(false)}
+          >
+            <span className="status-dot" aria-hidden="true" />
+          </button>
+          {statusPopoverOpen && (
+            <span className="backend-status-popover" role="tooltip">{backendStatusText}</span>
+          )}
+        </div>
         <div className="topbar-actions">
           <button className="theme-toggle desktop-theme-toggle" type="button" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}<span>{theme === "dark" ? "Light" : "Dark"}</span></button>
-          <button className="pitch-demo-button" type="button" onClick={startPitchDemo}><Compass size={15} />Quick Tour</button>
+          <button className={`pitch-demo-button ${demoMode ? "demo-mode-active" : ""}`} type="button" aria-pressed={demoMode} onClick={() => { if (demoMode) { setDemoMode(false); setDemoStep(0); setHeavyRainTest(false); } else { setDemoMode(true); } }}><Compass size={15} />{demoMode ? "Exit Demo" : "Demo"}</button>
           <button className="download-report-button" type="button" onClick={downloadActionReport}><Download size={15} /><span>Download Action Report</span></button>
           <div className="civic-score-badge" title={`${civicPoints} local Civic Helper points`}><span>🌱</span><strong>{civicRank}</strong><small>{civicPoints}</small></div>
         </div>
-        <div className={`connection-status status-${backendStatus}`} role="status" aria-live="polite">
-          <span className="status-dot" />
-          {backendStatus === "connected" && <Check size={14} />}
-          {backendStatus === "offline" && <WifiOff size={14} />}
-          {backendStatus === "checking" ? "Checking backend" : backendStatus === "connected" ? "Backend Connected" : "Backend Offline"}
-        </div>
       </header>
+      {demoMode && (
+        <div className="demo-mode-banner" role="status" aria-live="polite">
+          <span><strong>DEMO MODE</strong> — Presentation simulation only (rain slider, sample photo &amp; tour)</span>
+          <div className="demo-mode-banner-actions">
+            <button type="button" onClick={openWelcomeTour}>{uiText.quickTour}</button>
+            <button type="button" onClick={() => { setDemoMode(false); setDemoStep(0); setHeavyRainTest(false); }}>Exit Demo</button>
+          </div>
+        </div>
+      )}
+      {statusStripVisible && (
+        <div className={`backend-status-strip status-strip-${backendStatus}`} role="status" aria-live="polite">
+          <span className="status-strip-dot" aria-hidden="true" />
+          {backendStatusText}
+        </div>
+      )}
 
       <nav className="location-toolbar" aria-label="Tamil Nadu locations">
         <div className="location-search-row">
@@ -1350,12 +1788,12 @@ function App() {
             id="city-search"
             value={selectedLocation}
             onSelect={selectLocation}
-            placeholder="Search any TN village, town or road..."
+            placeholder={uiText.search}
             label="Search any Tamil Nadu village, town or road"
           />
           <button className={`my-gps-button ${gpsStatus === "loading" ? "gps-loading" : ""}`} type="button" onClick={() => useMyGps()} disabled={gpsStatus === "loading"}>
             {gpsStatus === "loading" ? <LoaderCircle size={15} className="loading-icon" /> : <LocateFixed size={15} />}
-            <span>{gpsStatus === "loading" ? "Locating..." : "My GPS"}</span>
+            <span>{gpsStatus === "loading" ? (language === "ta" ? "கண்டறிகிறது..." : "Locating...") : uiText.gps}</span>
           </button>
           <button className="language-toggle" type="button" aria-label="Switch interface language" onClick={() => setLanguage((current) => current === "en" ? "ta" : "en")}>{language === "en" ? "EN / தமிழ்" : "தமிழ் / EN"}</button>
           {gpsMessage && <span className={`gps-message gps-${gpsStatus}`} role="status">{gpsMessage}</span>}
@@ -1374,7 +1812,7 @@ function App() {
           <button type="button" onClick={() => runDailyShortcut("report")}>📸 {commuteText.report}</button>
           <button type="button" onClick={() => runDailyShortcut("fix")}>🛠️ {commuteText.fix}</button>
           <span className={`ride-status-pill ${rideCaution ? "ride-caution" : "ride-smooth"}`} role="status">
-            {rideCaution ? "🔴" : "🟢"} {language === "ta" ? (rideCaution ? commuteText.caution : commuteText.smooth) : `Can I Ride Now? · ${rideCaution ? commuteText.caution : commuteText.smooth}`}
+            {rideCaution ? "🔴" : "🟢"} {rideCaution ? uiText.risk : uiText.dry}
           </span>
         </div>
         {editingCommutePlace && (
@@ -1387,7 +1825,7 @@ function App() {
                 setSavedPlaces((current) => ({ ...current, [editingCommutePlace]: location }));
                 setEditingCommutePlace("");
               }}
-              placeholder="Search a village, town or road"
+              placeholder="Search college, hospital, mall, mosque or area"
               label={`Search ${editingCommutePlace} location`}
             />
             <div className="saved-picker-actions">
@@ -1405,7 +1843,7 @@ function App() {
             <button type="button" aria-label={mobileDrawerOpen ? "Collapse control drawer" : "Expand control drawer"} onClick={() => setMobileDrawerOpen((open) => !open)}>{mobileDrawerOpen ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</button>
           </div>
           <div className="active-panel-header">
-            <span><small>{selectedLocation.district || "Tamil Nadu"} · Tamil Nadu</small><strong>{activeToolConfig?.label}</strong></span>
+            <span><small>{selectedLocation.district || "Tamil Nadu"} · Tamil Nadu</small><strong>{activeTool === "flood" ? uiText.toolFlood : activeTool === "route" ? uiText.toolRoute : activeTool === "report" ? uiText.toolReport : uiText.toolPlanner}</strong></span>
             <button className="panel-collapse-button" type="button" aria-label={panelOpen ? "Collapse tool panel" : "Expand tool panel"} title={panelOpen ? "Collapse panel" : "Expand panel"} onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? "«" : "»"}</button>
           </div>
 
@@ -1417,7 +1855,7 @@ function App() {
               </div>
               <button className="weather-fetch-button" type="button" onClick={fetchWeather} disabled={weatherStatus === "loading"}>
                 {weatherStatus === "loading" ? <LoaderCircle size={15} className="loading-icon" /> : <CloudSun size={15} />}
-                {weatherStatus === "loading" ? "Fetching weather..." : "Fetch Live Weather"}
+                {weatherStatus === "loading" ? uiText.checkingWeather : uiText.checkWeather}
               </button>
               <div className="weather-metrics" aria-live="polite">
                 <div className="weather-metric"><Thermometer size={14} /><span>Temperature</span><strong>{formatWeatherValue(weather?.temperature_c, "°C", 1)}</strong></div>
@@ -1429,7 +1867,17 @@ function App() {
                 {weatherStatus === "live" ? "Live data from Open-Meteo" : weatherStatus === "offline" ? "Live weather is currently unavailable" : "Loading location weather"}
               </p>
               <div className="simulator-divider" />
-              <RainfallControl rainfall={rainfall} onChange={setRainfall} />
+              {demoMode ? (
+                <RainfallControl rainfall={rainfall} onChange={setRainfall} />
+              ) : (
+                <div className="live-rain-lock" role="status">
+                  <div>
+                    <strong>Live Rainfall Mode</strong>
+                    <small>{weatherStatus === "live" ? "Using real Open-Meteo rainfall" : weatherStatus === "offline" ? "Weather offline (0 mm baseline)" : "Checking live weather..."}</small>
+                  </div>
+                  <span className="live-rain-value">{weatherStatus === "live" ? `${liveRainfallMm} mm` : "--"}</span>
+                </div>
+              )}
               <div className="risk-summary-card" aria-live="polite">
                 <div className="risk-summary-title"><span>Zone risk summary</span>{predictionStatus === "loading" && <LoaderCircle size={13} className="loading-icon" />}{predictionStatus === "offline" && <span className="risk-error">Unavailable</span>}</div>
                 <div className="risk-counts">
@@ -1453,7 +1901,17 @@ function App() {
               <div className="route-search-row"><span className="route-stop-dot route-stop-b">B</span><LocationSearch id="route-end-search" value={routeEnd} onSelect={setRouteEnd} placeholder="Search destination" label="Route destination" /></div>
               <button className={`pick-map-button ${pickMode === "destination" ? "pick-map-active" : ""}`} type="button" onClick={() => { setPickMode(pickMode === "destination" ? null : "destination"); setScanEnabled(false); }}><MapPinned size={14} />{pickMode === "destination" ? "Click map to set destination" : "Pick Destination on Map"}</button>
               <div className="simulator-divider" />
-              <RainfallControl rainfall={rainfall} onChange={setRainfall} />
+              {demoMode ? (
+                <RainfallControl rainfall={rainfall} onChange={setRainfall} />
+              ) : (
+                <div className="live-rain-lock" role="status">
+                  <div>
+                    <strong>Live Rainfall Mode</strong>
+                    <small>{weatherStatus === "live" ? "Using real Open-Meteo rainfall" : weatherStatus === "offline" ? "Weather offline (0 mm baseline)" : "Checking live weather..."}</small>
+                  </div>
+                  <span className="live-rain-value">{weatherStatus === "live" ? `${liveRainfallMm} mm` : "--"}</span>
+                </div>
+              )}
               <div className="route-comparison-card" aria-live="polite">
                 <div className="route-comparison-heading"><strong>Route comparison</strong>{routeStatus === "loading" && <LoaderCircle size={13} className="loading-icon" />}{routeStatus === "offline" && <span className="risk-error">Unavailable</span>}</div>
                 {routeData ? (
@@ -1510,8 +1968,8 @@ function App() {
                     <span className="report-field-label">Photo evidence</span>
                     <div className="report-upload-actions">
                       <label className="upload-photo-button" htmlFor="drain-photo-input"><ImagePlus size={15} />Upload photo</label>
-                      <input id="drain-photo-input" className="visually-hidden" type="file" accept="image/*" capture="environment" onChange={handlePhotoFile} />
-                      <button className="sample-photo-button" type="button" onClick={useSamplePhoto}><CloudRain size={14} />Use Sample Clogged Drain Photo</button>
+                      <input id="drain-photo-input" className="visually-hidden" type="file" accept="image/*" onChange={handlePhotoFile} />
+                      {demoMode && <button className="sample-photo-button" type="button" onClick={useSamplePhoto}><CloudRain size={14} />Use Sample Clogged Drain Photo</button>}
                     </div>
                     {reportPhoto && (
                       <div className="report-photo-preview">
@@ -1631,7 +2089,7 @@ function App() {
         )}
 
         <section className={`map-panel ${scanEnabled || pickMode ? "map-pick-mode" : ""}`} aria-label="Interactive map of Tamil Nadu">
-          <MapContainer center={DEFAULT_MAP_CENTER} tap={false} doubleClickZoom={false} zoom={13} zoomControl={false} className={`leaflet-map ${mapStyle === "radar" ? "dark-radar-map" : ""}`} scrollWheelZoom>
+          <MapContainer center={DEFAULT_MAP_CENTER} tap={false} touchZoom={true} dragging={true} doubleClickZoom={false} zoom={13} zoomControl={false} className={`leaflet-map ${mapStyle === "radar" ? "dark-radar-map" : ""}`} scrollWheelZoom>
             <TileLayer key={mapStyle} attribution={tileAttribution} url={tileUrl} maxNativeZoom={isSatellite ? 16 : 17} maxZoom={19} />
             <MapBehavior
               location={selectedLocation}
@@ -1641,6 +2099,9 @@ function App() {
               onPick={handleMapPick}
               onTap={handleMapTap}
               routeCoordinates={activeTool === "route" ? routeCoordinates : []}
+              panelOpen={panelOpen}
+              mobileDrawerOpen={mobileDrawerOpen}
+              flyRequest={flyRequest}
             />
             <RiskZones zones={activeMapZones} onZoneClick={handleZoneSelect} />
             {activeTool === "flood" && highRiskDetected && safeGround && (
@@ -1657,7 +2118,7 @@ function App() {
               </>
             )}
             <DrainReportMarkers reports={reports} />
-            {activeTool === "flood" && selectedLocation.name === DEFAULT_LOCATION.name && (
+            {demoMode && activeTool === "flood" && selectedLocation.name === DEFAULT_LOCATION.name && (
               <Marker position={DEFAULT_MAP_CENTER}><Popup>GeoDrain AI Demo Zone: Chennai, Tamil Nadu</Popup></Marker>
             )}
           </MapContainer>
@@ -1676,10 +2137,10 @@ function App() {
             </div>
           </div>
           <div className="telemetry-strip" aria-label="Live area telemetry">
-            <article><span><CloudRain size={13} />LIVE RAIN &amp; HUMIDITY</span><strong>{formatWeatherValue(weather?.rain_mm, " mm", 1)} <small>· {formatWeatherValue(weather?.humidity_percent, "%")}</small></strong></article>
-            <article><span><Activity size={13} />HIGH-RISK ZONES</span><strong>{summary?.high_risk_count ?? "—"}</strong></article>
-            <article><span><MapPin size={13} />MIN NASA ELEVATION</span><strong>{minElevation === null ? "—" : `${minElevation.toFixed(1)} m`}</strong></article>
-            <article><span><Waves size={13} />DRAINAGE LOAD</span><strong>{drainageLoad === null ? "—" : `${drainageLoad}%`}</strong></article>
+            <article><span><CloudRain size={13} />{uiText.liveRain}</span><strong>{formatWeatherValue(weather?.rain_mm, " mm", 1)} <small>· {formatWeatherValue(weather?.humidity_percent, "%")}</small></strong></article>
+            <article><span><Activity size={13} />{uiText.floodProne}</span><strong>{summary?.high_risk_count ?? "—"}</strong></article>
+            <article><span><MapPin size={13} />{uiText.lowestGround}</span><strong>{minElevation === null ? "—" : `${minElevation.toFixed(1)} m`}</strong></article>
+            <article><span><Waves size={13} />{uiText.drainStatus}</span><strong>{drainageLoad === null ? "—" : `${drainageLoad}%`}</strong></article>
           </div>
           <div className={`map-attribution-note ${pickMode ? "map-instruction" : ""}`}>
             <span className="map-live-dot" />
@@ -1693,9 +2154,15 @@ function App() {
             <div className="report-map-legend"><span><i className="report-active-key" />Active report</span><span><i className="report-cleared-key" />Cleared</span></div>
           )}
           <div className="map-commute-controls">
-            <button className={`rain-mode-toggle ${heavyRainTest ? "rain-mode-heavy" : ""}`} type="button" aria-pressed={heavyRainTest} onClick={toggleRainTest}>
-              {heavyRainTest ? "🌧️ Heavy Rain Test (150mm)" : "☀️ Live Weather"}
+            {demoMode ? (
+                <button className={`rain-mode-toggle ${heavyRainTest ? "rain-mode-heavy" : ""}`} type="button" aria-pressed={heavyRainTest} onClick={toggleRainTest}>
+              {heavyRainTest ? "🌧️ Heavy Rain Test (150mm)" : weatherStatus === "live" ? "☀️ Live Weather" : weatherStatus === "offline" ? "⛅ Weather Offline" : "⏳ Live Weather"}
             </button>
+              ) : (
+                <span className="rain-mode-toggle rain-mode-live-only" role="status">
+                  {weatherStatus === "live" ? `Live Weather · ${liveRainfallMm} mm` : weatherStatus === "offline" ? "Weather Offline" : "Loading Weather"}
+                </span>
+              )}
             {mapHintVisible && (
               <div className="map-first-use-hint">
                 <span>👆 Tap any road on the map to check water depth or get safe directions</span>
@@ -1733,9 +2200,49 @@ function App() {
           )}
         </section>
       </main>
+      {welcomeCard > 0 && (
+        <div className="welcome-tour-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) finishWelcome(); }}>
+        <aside className="welcome-tour-card" aria-live="polite" aria-label="GeoDrain welcome tour">
+          <div className="welcome-tour-topline">
+            <span>{language === "ta" ? "விரைவு தொடக்கம்" : "QUICK START"}</span>
+            <strong>{welcomeCard} / 3</strong>
+          </div>
+          <h2>{language === "ta" ? [
+            "",
+            "எந்தத் தெருவையும் சோதிக்கவும்",
+            "பாதுகாப்பான வழியைத் தேர்க",
+            "உங்கள் பகுதியில் உதவுங்கள்",
+          ][welcomeCard] : [
+            "",
+            "Check any road",
+            "Find a safer route",
+            "Help your neighborhood",
+          ][welcomeCard]}</h2>
+          <p>{language === "ta" ? [
+            "",
+            "ஒரு தெருவைத் தேடுங்கள் அல்லது தட்டினால் மழை மற்றும் வெள்ள ஆபத்தைப் பார்க்கலாம்.",
+            "வெள்ளத்தில் மூழ்கிய பகுதிகளைத் தவிர்க்க பாதுகாப்பான வழியைப் பயன்படுத்துங்கள்.",
+            "மழை நீர் தேக்கம் அல்லது அடைபட்ட வடிகால்களை உடனே புகார் செய்யுங்கள்.",
+          ][welcomeCard] : [
+            "",
+            "Search or tap a street to see rain and flood risk.",
+            "Use Safe Route to avoid waterlogged areas.",
+            "Report waterlogging or blocked drains quickly.",
+          ][welcomeCard]}</p>
+          <div className="welcome-tour-actions">
+            <button type="button" className="welcome-tour-skip" onClick={finishWelcome}>{language === "ta" ? "தவிர்" : "Skip"}</button>
+            {welcomeCard < 3 ? (
+              <button type="button" className="welcome-tour-next" onClick={() => setWelcomeCard((card) => card + 1)}>{language === "ta" ? "அடுத்து" : "Next"}</button>
+            ) : (
+              <button type="button" className="welcome-tour-next" onClick={finishWelcome}>{language === "ta" ? "சரி" : "Got it"}</button>
+            )}
+          </div>
+        </aside>
+        </div>
+      )}
       {demoStep > 0 && (
         <aside className="pitch-demo-card" aria-live="polite" aria-label="GeoDrain quick tour">
-          <div className="pitch-demo-topline"><span><Compass size={14} />QUICK TOUR</span><strong>STEP {demoStep} / 4</strong></div>
+          <div className="pitch-demo-topline"><span><Compass size={14} />{language === "ta" ? "விரைவு வழிகாட்டி" : "QUICK TOUR"}</span><strong>{language === "ta" ? "அடி" : "STEP"} {demoStep} / 4</strong></div>
           <h2>{[
             "",
             "Monsoon stress test",

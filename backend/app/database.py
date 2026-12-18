@@ -1,17 +1,51 @@
+import os
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
 
-DB_PATH = __file__.replace("/app/database.py", "/geodrain.db").replace(
-    "\\app\\database.py", "\\geodrain.db"
+DB_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "geodrain.db",
 )
 REPORT_STATUSES = ("REPORTED", "WORKER_ASSIGNED", "CLEANING_IN_PROGRESS", "CLEARED")
+_initialized_targets = set()
+
+
+def _get_database_url():
+    url = os.getenv("DATABASE_URL", "").strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    return url
+
+
+def _is_postgres():
+    return _get_database_url().startswith("postgresql://")
+
+
+def database_backend():
+    return "postgres" if _is_postgres() else "sqlite"
+
+
+def _sql(query, using_pg):
+    return query.replace("?", "%s") if using_pg else query
 
 
 def _connect():
+    if _is_postgres():
+        import psycopg
+        from psycopg.rows import dict_row
+
+        return psycopg.connect(_get_database_url(), row_factory=dict_row), True
     connection = sqlite3.connect(DB_PATH)
     connection.row_factory = sqlite3.Row
-    return connection
+    return connection, False
+
+
+def _safe_rollback(connection):
+    try:
+        connection.rollback()
+    except Exception:
+        pass
 
 
 def _serialize(row):
@@ -20,16 +54,24 @@ def _serialize(row):
     return report
 
 
-def initialize_database():
-    connection = _connect()
+def initialize_database(force=False):
+    using_pg_env = _is_postgres()
+    target = _get_database_url() if using_pg_env else DB_PATH
+    if not force and target in _initialized_targets:
+        return
+
+    connection, using_pg = _connect()
     try:
+        float_type = "DOUBLE PRECISION" if using_pg else "REAL"
+        if using_pg:
+            connection.execute("SELECT pg_advisory_xact_lock(1042000)")
         connection.execute(
-            """CREATE TABLE IF NOT EXISTS drain_reports (
+            f"""CREATE TABLE IF NOT EXISTS drain_reports (
                 id TEXT PRIMARY KEY,
                 ticket_code TEXT NOT NULL UNIQUE,
                 location_name TEXT NOT NULL,
-                lat REAL NOT NULL,
-                lng REAL NOT NULL,
+                lat {float_type} NOT NULL,
+                lng {float_type} NOT NULL,
                 issue_type TEXT NOT NULL CHECK (issue_type IN (
                     'Plastic/Garbage Clog', 'Overflowing Storm Drain',
                     'Stagnant Road Water', 'Damaged Grating'
@@ -38,7 +80,7 @@ def initialize_database():
                 photo_data TEXT NOT NULL,
                 ai_verified INTEGER NOT NULL CHECK (ai_verified IN (0, 1)),
                 ai_detected_label TEXT NOT NULL,
-                ai_confidence REAL NOT NULL CHECK (ai_confidence >= 0 AND ai_confidence <= 100),
+                ai_confidence {float_type} NOT NULL CHECK (ai_confidence >= 0 AND ai_confidence <= 100),
                 severity TEXT NOT NULL CHECK (severity IN ('CRITICAL', 'MODERATE')),
                 status TEXT NOT NULL CHECK (status IN (
                     'REPORTED', 'WORKER_ASSIGNED', 'CLEANING_IN_PROGRESS', 'CLEARED'
@@ -50,7 +92,9 @@ def initialize_database():
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_drain_reports_created_at ON drain_reports(created_at DESC)"
         )
-        count = connection.execute("SELECT COUNT(*) FROM drain_reports").fetchone()[0]
+        count = connection.execute(
+            "SELECT COUNT(*) AS total FROM drain_reports"
+        ).fetchone()["total"]
         if count == 0:
             now = datetime.now(timezone.utc)
             reports = [
@@ -75,13 +119,21 @@ def initialize_database():
                     now - timedelta(days=1, hours=3),
                 ),
             ]
-            connection.executemany(
+            insert_sql = _sql(
                 """INSERT INTO drain_reports (
                     id, ticket_code, location_name, lat, lng, issue_type, description,
                     photo_data, ai_verified, ai_detected_label, ai_confidence, severity,
                     status, assigned_crew, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                [
+                using_pg,
+            )
+            for (
+                ticket_code, location_name, lat, lng, issue_type, description,
+                photo_data, ai_verified, label, confidence, severity, status, crew,
+                created_at,
+            ) in reports:
+                connection.execute(
+                    insert_sql,
                     (
                         uuid.uuid4().hex,
                         ticket_code,
@@ -98,36 +150,41 @@ def initialize_database():
                         status,
                         crew,
                         created_at.isoformat(),
-                    )
-                    for (
-                        ticket_code, location_name, lat, lng, issue_type, description,
-                        photo_data, ai_verified, label, confidence, severity, status, crew,
-                        created_at,
-                    ) in reports
-                ],
-            )
+                    ),
+                )
         connection.commit()
+        _initialized_targets.add(target)
+    except Exception:
+        _safe_rollback(connection)
+        raise
     finally:
         connection.close()
 
 
 def create_report(report):
     initialize_database()
-    connection = _connect()
+    connection, using_pg = _connect()
     try:
-        connection.execute("BEGIN IMMEDIATE")
+        if using_pg:
+            connection.execute("SELECT pg_advisory_xact_lock(1042001)")
+        else:
+            connection.execute("BEGIN IMMEDIATE")
         next_number = connection.execute(
-            "SELECT COALESCE(MAX(CAST(SUBSTR(ticket_code, 4) AS INTEGER)), 1041) + 1 FROM drain_reports"
-        ).fetchone()[0]
+            "SELECT COALESCE(MAX(CAST(SUBSTR(ticket_code, 4) AS INTEGER)), 1041) + 1 AS next_num FROM drain_reports"
+        ).fetchone()["next_num"]
         ticket_code = f"GD-{next_number}"
         report_id = uuid.uuid4().hex
         created_at = datetime.now(timezone.utc).isoformat()
-        connection.execute(
+        insert_sql = _sql(
             """INSERT INTO drain_reports (
                 id, ticket_code, location_name, lat, lng, issue_type, description,
                 photo_data, ai_verified, ai_detected_label, ai_confidence, severity,
                 status, assigned_crew, created_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            using_pg,
+        )
+        connection.execute(
+            insert_sql,
             (
                 report_id,
                 ticket_code,
@@ -147,15 +204,21 @@ def create_report(report):
             ),
         )
         connection.commit()
-        row = connection.execute("SELECT * FROM drain_reports WHERE id = ?", (report_id,)).fetchone()
+        row = connection.execute(
+            _sql("SELECT * FROM drain_reports WHERE id = ?", using_pg),
+            (report_id,),
+        ).fetchone()
         return _serialize(row)
+    except Exception:
+        _safe_rollback(connection)
+        raise
     finally:
         connection.close()
 
 
 def list_reports():
     initialize_database()
-    connection = _connect()
+    connection, _ = _connect()
     try:
         rows = connection.execute(
             "SELECT * FROM drain_reports ORDER BY created_at DESC, ticket_code DESC"
@@ -167,9 +230,12 @@ def list_reports():
 
 def get_report(report_id):
     initialize_database()
-    connection = _connect()
+    connection, using_pg = _connect()
     try:
-        row = connection.execute("SELECT * FROM drain_reports WHERE id = ?", (report_id,)).fetchone()
+        row = connection.execute(
+            _sql("SELECT * FROM drain_reports WHERE id = ?", using_pg),
+            (report_id,),
+        ).fetchone()
         return None if row is None else _serialize(row)
     finally:
         connection.close()
@@ -177,24 +243,32 @@ def get_report(report_id):
 
 def update_report(report_id, status=None, assigned_crew=None):
     initialize_database()
-    connection = _connect()
+    connection, using_pg = _connect()
     try:
         current = connection.execute(
-            "SELECT * FROM drain_reports WHERE id = ?", (report_id,)
+            _sql("SELECT * FROM drain_reports WHERE id = ?", using_pg),
+            (report_id,),
         ).fetchone()
         if current is None:
             return None
         next_status = status if status is not None else current["status"]
         next_crew = assigned_crew if assigned_crew is not None else current["assigned_crew"]
         connection.execute(
-            "UPDATE drain_reports SET status = ?, assigned_crew = ? WHERE id = ?",
+            _sql(
+                "UPDATE drain_reports SET status = ?, assigned_crew = ? WHERE id = ?",
+                using_pg,
+            ),
             (next_status, next_crew, report_id),
         )
         connection.commit()
         updated = connection.execute(
-            "SELECT * FROM drain_reports WHERE id = ?", (report_id,)
+            _sql("SELECT * FROM drain_reports WHERE id = ?", using_pg),
+            (report_id,),
         ).fetchone()
         return _serialize(updated)
+    except Exception:
+        _safe_rollback(connection)
+        raise
     finally:
         connection.close()
 
