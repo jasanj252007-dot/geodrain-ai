@@ -748,6 +748,22 @@ function App() {
   const [placeCard, setPlaceCard] = useState(null);
   const [placeRouteOrigin, setPlaceRouteOrigin] = useState(DEFAULT_LOCATION);
   const [heavyRainTest, setHeavyRainTest] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
+  const liveRainfallMm = (() => {
+    if (!weather || weatherStatus !== "live") return 0;
+    const rain = Number(weather?.rain_mm ?? 0);
+    const precip = Number(weather?.precipitation_mm ?? 0);
+    const value = Math.max(Number.isFinite(rain) ? rain : 0, Number.isFinite(precip) ? precip : 0);
+    return value >= 0 ? Math.min(200, Math.round(value)) : 0;
+  })();
+
+  useEffect(() => {
+    if (!demoMode) {
+      if (heavyRainTest) setHeavyRainTest(false);
+      if (demoStep > 0) setDemoStep(0);
+      setRainfall(liveRainfallMm);
+    }
+  }, [demoMode, liveRainfallMm, heavyRainTest, demoStep]);
   const [mapHintVisible, setMapHintVisible] = useState(() => readLocalValue("geodrain-map-hint-dismissed", false) !== true);
 
   useEffect(() => {
@@ -1544,11 +1560,20 @@ function App() {
         </div>
         <div className="topbar-actions">
           <button className="theme-toggle desktop-theme-toggle" type="button" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}<span>{theme === "dark" ? "Light" : "Dark"}</span></button>
-          <button className="pitch-demo-button" type="button" onClick={openWelcomeTour}><Compass size={15} />{uiText.quickTour}</button>
+          <button className={`pitch-demo-button ${demoMode ? "demo-mode-active" : ""}`} type="button" aria-pressed={demoMode} onClick={() => { if (demoMode) { setDemoMode(false); setDemoStep(0); setHeavyRainTest(false); } else { setDemoMode(true); } }}><Compass size={15} />{demoMode ? "Exit Demo" : "Demo"}</button>
           <button className="download-report-button" type="button" onClick={downloadActionReport}><Download size={15} /><span>Download Action Report</span></button>
           <div className="civic-score-badge" title={`${civicPoints} local Civic Helper points`}><span>🌱</span><strong>{civicRank}</strong><small>{civicPoints}</small></div>
         </div>
       </header>
+      {demoMode && (
+        <div className="demo-mode-banner" role="status" aria-live="polite">
+          <span><strong>DEMO MODE</strong> — Presentation simulation only (rain slider, sample photo &amp; tour)</span>
+          <div className="demo-mode-banner-actions">
+            <button type="button" onClick={openWelcomeTour}>{uiText.quickTour}</button>
+            <button type="button" onClick={() => { setDemoMode(false); setDemoStep(0); setHeavyRainTest(false); }}>Exit Demo</button>
+          </div>
+        </div>
+      )}
       {statusStripVisible && (
         <div className={`backend-status-strip status-strip-${backendStatus}`} role="status" aria-live="polite">
           <span className="status-strip-dot" aria-hidden="true" />
@@ -1641,7 +1666,17 @@ function App() {
                 {weatherStatus === "live" ? "Live data from Open-Meteo" : weatherStatus === "offline" ? "Live weather is currently unavailable" : "Loading location weather"}
               </p>
               <div className="simulator-divider" />
-              <RainfallControl rainfall={rainfall} onChange={setRainfall} />
+              {demoMode ? (
+                <RainfallControl rainfall={rainfall} onChange={setRainfall} />
+              ) : (
+                <div className="live-rain-lock" role="status">
+                  <div>
+                    <strong>Live Rainfall Mode</strong>
+                    <small>{weatherStatus === "live" ? "Using real Open-Meteo rainfall" : weatherStatus === "offline" ? "Weather offline (0 mm baseline)" : "Checking live weather..."}</small>
+                  </div>
+                  <span className="live-rain-value">{weatherStatus === "live" ? `${liveRainfallMm} mm` : "--"}</span>
+                </div>
+              )}
               <div className="risk-summary-card" aria-live="polite">
                 <div className="risk-summary-title"><span>Zone risk summary</span>{predictionStatus === "loading" && <LoaderCircle size={13} className="loading-icon" />}{predictionStatus === "offline" && <span className="risk-error">Unavailable</span>}</div>
                 <div className="risk-counts">
@@ -1665,7 +1700,17 @@ function App() {
               <div className="route-search-row"><span className="route-stop-dot route-stop-b">B</span><LocationSearch id="route-end-search" value={routeEnd} onSelect={setRouteEnd} placeholder="Search destination" label="Route destination" /></div>
               <button className={`pick-map-button ${pickMode === "destination" ? "pick-map-active" : ""}`} type="button" onClick={() => { setPickMode(pickMode === "destination" ? null : "destination"); setScanEnabled(false); }}><MapPinned size={14} />{pickMode === "destination" ? "Click map to set destination" : "Pick Destination on Map"}</button>
               <div className="simulator-divider" />
-              <RainfallControl rainfall={rainfall} onChange={setRainfall} />
+              {demoMode ? (
+                <RainfallControl rainfall={rainfall} onChange={setRainfall} />
+              ) : (
+                <div className="live-rain-lock" role="status">
+                  <div>
+                    <strong>Live Rainfall Mode</strong>
+                    <small>{weatherStatus === "live" ? "Using real Open-Meteo rainfall" : weatherStatus === "offline" ? "Weather offline (0 mm baseline)" : "Checking live weather..."}</small>
+                  </div>
+                  <span className="live-rain-value">{weatherStatus === "live" ? `${liveRainfallMm} mm` : "--"}</span>
+                </div>
+              )}
               <div className="route-comparison-card" aria-live="polite">
                 <div className="route-comparison-heading"><strong>Route comparison</strong>{routeStatus === "loading" && <LoaderCircle size={13} className="loading-icon" />}{routeStatus === "offline" && <span className="risk-error">Unavailable</span>}</div>
                 {routeData ? (
@@ -1723,7 +1768,7 @@ function App() {
                     <div className="report-upload-actions">
                       <label className="upload-photo-button" htmlFor="drain-photo-input"><ImagePlus size={15} />Upload photo</label>
                       <input id="drain-photo-input" className="visually-hidden" type="file" accept="image/*" onChange={handlePhotoFile} />
-                      <button className="sample-photo-button" type="button" onClick={useSamplePhoto}><CloudRain size={14} />Use Sample Clogged Drain Photo</button>
+                      {demoMode && <button className="sample-photo-button" type="button" onClick={useSamplePhoto}><CloudRain size={14} />Use Sample Clogged Drain Photo</button>}
                     </div>
                     {reportPhoto && (
                       <div className="report-photo-preview">
@@ -1872,7 +1917,7 @@ function App() {
               </>
             )}
             <DrainReportMarkers reports={reports} />
-            {activeTool === "flood" && selectedLocation.name === DEFAULT_LOCATION.name && (
+            {demoMode && activeTool === "flood" && selectedLocation.name === DEFAULT_LOCATION.name && (
               <Marker position={DEFAULT_MAP_CENTER}><Popup>GeoDrain AI Demo Zone: Chennai, Tamil Nadu</Popup></Marker>
             )}
           </MapContainer>
@@ -1908,9 +1953,15 @@ function App() {
             <div className="report-map-legend"><span><i className="report-active-key" />Active report</span><span><i className="report-cleared-key" />Cleared</span></div>
           )}
           <div className="map-commute-controls">
-            <button className={`rain-mode-toggle ${heavyRainTest ? "rain-mode-heavy" : ""}`} type="button" aria-pressed={heavyRainTest} onClick={toggleRainTest}>
+            {demoMode ? (
+                <button className={`rain-mode-toggle ${heavyRainTest ? "rain-mode-heavy" : ""}`} type="button" aria-pressed={heavyRainTest} onClick={toggleRainTest}>
               {heavyRainTest ? "🌧️ Heavy Rain Test (150mm)" : weatherStatus === "live" ? "☀️ Live Weather" : weatherStatus === "offline" ? "⛅ Weather Offline" : "⏳ Live Weather"}
             </button>
+              ) : (
+                <span className="rain-mode-toggle rain-mode-live-only" role="status">
+                  {weatherStatus === "live" ? `Live Weather · ${liveRainfallMm} mm` : weatherStatus === "offline" ? "Weather Offline" : "Loading Weather"}
+                </span>
+              )}
             {mapHintVisible && (
               <div className="map-first-use-hint">
                 <span>👆 Tap any road on the map to check water depth or get safe directions</span>

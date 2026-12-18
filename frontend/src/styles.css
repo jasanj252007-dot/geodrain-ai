@@ -3893,3 +3893,90 @@ button {
 .active-panel-header {
   padding-top: 10px !important;
 }
+/* === GeoDrain Step 2G: Live vs Demo Mode UI === */
+.pitch-demo-button.demo-mode-active {
+  background: #D97706 !important;
+  border-color: #F59E0B !important;
+  color: #FFFFFF !important;
+}
+
+.demo-mode-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  background: #FEF3C7;
+  border-bottom: 1px solid #F59E0B;
+  color: #78350F;
+  font-size: 12px;
+  z-index: 1200;
+}
+
+.theme-dark .demo-mode-banner {
+  background: #451A03;
+  border-bottom-color: #D97706;
+  color: #FEF3C7;
+}
+
+.demo-mode-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.demo-mode-banner-actions button {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid #D97706;
+  background: #FFFFFF;
+  color: #92400E;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.theme-dark .demo-mode-banner-actions button {
+  background: #78350F;
+  color: #FEF3C7;
+  border-color: #F59E0B;
+}
+
+.theme-light .live-rain-lock,
+.theme-dark .live-rain-lock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #334155;
+  background: #1E293B;
+  color: #F8FAFC;
+}
+
+.live-rain-lock strong {
+  display: block;
+  font-size: 13px;
+  color: #F8FAFC;
+}
+
+.live-rain-lock small {
+  display: block;
+  font-size: 11px;
+  color: #CBD5E1;
+  margin-top: 2px;
+}
+
+.live-rain-value {
+  font-size: 15px;
+  font-weight: 700;
+  color: #38BDF8;
+  white-space: nowrap;
+}
+
+.rain-mode-live-only {
+  cursor: default !important;
+  pointer-events: none;
+}
