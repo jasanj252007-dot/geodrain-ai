@@ -297,19 +297,36 @@ def _overpass_roads(lat, lng):
 
 
 def _fallback_roads(lat, lng, location_name):
+    import re
+
+    raw_name = str(location_name or "").strip()
+    if not raw_name or raw_name.lower().startswith(("finding nearby", "selected ")):
+        base_name = "Local Area"
+    else:
+        base_name = raw_name.split(",")[0].split("·")[0].strip()
+        old_suffix = (
+            r"(?:\s+(?:Central Junction|North Link Road|South Market Road|East Service Road|"
+            r"West Lake Road|Northeast Sector|Southwest Sector|Southeast Link Road|"
+            r"Northwest Main Road|Outer Ring Sector))+$"
+        )
+        base_name = re.sub(old_suffix, "", base_name, flags=re.IGNORECASE).strip()
+        if len(base_name) > 28:
+            base_name = base_name[:28].rsplit(" ", 1)[0].strip() or base_name[:28]
+        if not base_name:
+            base_name = "Local Area"
+
     offsets = [
         (0.000, 0.000), (0.008, 0.000), (-0.008, 0.000), (0.000, 0.009),
         (0.000, -0.009), (0.006, 0.007), (-0.006, -0.007),
         (0.006, -0.007), (-0.006, 0.007), (0.012, 0.003),
     ]
     directions = [
-        "Central Junction", "North Link Road", "South Market Road", "East Service Road",
-        "West Lake Road", "Northeast Sector", "Southwest Sector", "Southeast Link Road",
-        "Northwest Main Road", "Outer Ring Sector",
+        "Central", "North", "South", "East", "West",
+        "North-East", "South-West", "South-East", "North-West", "Outer Area",
     ]
     return [
         {
-            "name": f"{location_name} {name}",
+            "name": f"{base_name} · {name}",
             "lat": clamp(lat + delta_lat, 8.0, 13.6),
             "lng": clamp(lng + delta_lng, 76.0, 80.4),
         }

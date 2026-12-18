@@ -653,7 +653,7 @@ function RainfallControl({ rainfall, onChange }) {
   return (
     <>
       <div className="rainfall-heading">
-        <div><h2>Rainfall simulator</h2><p>Adjust rainfall to update risk</p></div>
+        <div><h2>Rain test slider</h2><p>{rainfall === 0 ? "0 mm = dry baseline (no simulation)" : `Testing ${rainfall} mm rain (demo only)`}</p></div>
         <strong>{rainfall}<span> mm</span></strong>
       </div>
       <label className="visually-hidden" htmlFor="rainfall-slider">Simulated rainfall in millimeters</label>
@@ -1689,7 +1689,7 @@ function App() {
                     <span className="report-field-label">Photo evidence</span>
                     <div className="report-upload-actions">
                       <label className="upload-photo-button" htmlFor="drain-photo-input"><ImagePlus size={15} />Upload photo</label>
-                      <input id="drain-photo-input" className="visually-hidden" type="file" accept="image/*" capture="environment" onChange={handlePhotoFile} />
+                      <input id="drain-photo-input" className="visually-hidden" type="file" accept="image/*" onChange={handlePhotoFile} />
                       <button className="sample-photo-button" type="button" onClick={useSamplePhoto}><CloudRain size={14} />Use Sample Clogged Drain Photo</button>
                     </div>
                     {reportPhoto && (

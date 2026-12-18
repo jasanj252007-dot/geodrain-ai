@@ -3831,3 +3831,61 @@ button {
   background: #1E293B !important;
   border-color: #475569;
 }
+/* === GeoDrain Step 2D: Rain Slider Heading & Report Contrast === */
+.theme-light .rainfall-heading h2,
+.theme-dark .rainfall-heading h2,
+.theme-light .report-panel-heading h2,
+.theme-dark .report-panel-heading h2 {
+  color: #F8FAFC !important;
+}
+
+.theme-light .rainfall-heading p,
+.theme-dark .rainfall-heading p,
+.theme-light .report-panel-heading p,
+.theme-dark .report-panel-heading p,
+.theme-light .report-helper,
+.theme-dark .report-helper,
+.theme-light .report-character-count,
+.theme-dark .report-character-count {
+  color: #CBD5E1 !important;
+}
+
+.theme-light .rainfall-heading strong,
+.theme-dark .rainfall-heading strong {
+  color: #F8FAFC !important;
+}
+
+.theme-light .rainfall-heading strong span,
+.theme-dark .rainfall-heading strong span {
+  color: #38BDF8 !important;
+}
+
+.theme-light .report-subtabs button,
+.theme-dark .report-subtabs button {
+  color: #E2E8F0 !important;
+  background: #1E293B !important;
+  border-color: #334155 !important;
+}
+
+.theme-light .report-subtabs button.report-subtab-active,
+.theme-dark .report-subtabs button.report-subtab-active {
+  color: #FFFFFF !important;
+  background: #2563EB !important;
+  border-color: #3B82F6 !important;
+}
+
+.theme-light .report-photo-preview,
+.theme-dark .report-photo-preview {
+  background: #1E293B !important;
+  border-color: #334155 !important;
+}
+
+.theme-light .report-photo-preview strong,
+.theme-dark .report-photo-preview strong {
+  color: #F8FAFC !important;
+}
+
+.theme-light .report-photo-preview small,
+.theme-dark .report-photo-preview small {
+  color: #CBD5E1 !important;
+}
