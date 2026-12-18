@@ -1085,7 +1085,7 @@ function App() {
     };
     setReportLocation(location);
     setSelectedLocation(location);
-    if (!skipFly) setFlyRequest((count) => count + 1);
+    setFlyRequest((count) => count + 1);
     setActiveTool("report");
     setReportTab("citizen");
     setPickMode(null);
