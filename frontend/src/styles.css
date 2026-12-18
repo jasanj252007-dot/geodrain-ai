@@ -3889,3 +3889,7 @@ button {
 .theme-dark .report-photo-preview small {
   color: #CBD5E1 !important;
 }
+/* === GeoDrain Step 2F: Sidebar Header Top Spacing === */
+.active-panel-header {
+  padding-top: 10px !important;
+}

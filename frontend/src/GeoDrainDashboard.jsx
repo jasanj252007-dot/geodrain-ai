@@ -967,7 +967,27 @@ function App() {
             : current);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        const fallbackName = `Area (${Number(point.lat).toFixed(3)}°N, ${Number(point.lng).toFixed(3)}°E)`;
+        const replaceIfFinding = (current) =>
+          current && distanceMeters(current, point) < 30 && String(current.name || "").startsWith("Finding nearby")
+            ? { ...current, name: fallbackName }
+            : current;
+        setSelectedLocation(replaceIfFinding);
+        setReportLocation(replaceIfFinding);
+        setRouteStart(replaceIfFinding);
+        setRouteEnd(replaceIfFinding);
+        setSavedPlaces((current) => Object.fromEntries(
+          Object.entries(current).map(([key, saved]) => [key, saved ? replaceIfFinding(saved) : saved]),
+        ));
+        if (pointKey) {
+          setPlaceCard((current) =>
+            current?.pointKey === pointKey && String(current?.name || "").startsWith("Finding nearby")
+              ? { ...current, name: fallbackName, needsScan: false }
+              : current,
+          );
+        }
+      });
   }
 
   function savePreferredPlace(key) {
@@ -1139,8 +1159,21 @@ function App() {
       setPanelOpen(true);
       setMobileDrawerOpen(true);
     } else if (shortcut === "safe-route") {
-      setRouteStart(savedPlaces.home || selectedLocation);
-      setRouteEnd(savedPlaces.work || QUICK_LOCATIONS[1]);
+      const startPoint = savedPlaces.home || selectedLocation;
+      const distToChennaiCentral = distanceMeters(startPoint, QUICK_LOCATIONS[1]);
+      const useChennaiCentral = distToChennaiCentral > 1500 && distToChennaiCentral < 25000;
+      setRouteStart(startPoint);
+      setRouteEnd(
+        savedPlaces.work ||
+          (useChennaiCentral
+            ? QUICK_LOCATIONS[1]
+            : {
+                name: `${startPoint.district || "Local"} City Point`,
+                district: startPoint.district || "Tamil Nadu",
+                lat: Number((startPoint.lat + 0.018).toFixed(5)),
+                lng: Number((startPoint.lng + 0.015).toFixed(5)),
+              }),
+      );
       setActiveTool("route");
       setPanelOpen(true);
       setMobileDrawerOpen(true);
