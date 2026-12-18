@@ -150,36 +150,96 @@ def search_locations(query):
         or normalized in location["name"].casefold()
         or normalized in location["district"].casefold()
     ]
+    tn_states = ("tamil nadu", "tamilnadu", "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u0ba8\u0bbe\u0b9f\u0bc1")
+    non_tn_states = ("kerala", "karnataka", "andhra pradesh", "telangana")
     remote = []
     if normalized:
-        params = urllib.parse.urlencode(
-            {"q": f"{query.strip()}, Tamil Nadu, India", "format": "jsonv2", "addressdetails": 1, "limit": 8}
-        )
+        clean_query = query.strip()
+        has_tamil = any("\u0b80" <= ch <= "\u0bff" for ch in clean_query)
+        photon_query = {"q": clean_query, "limit": 10, "bbox": "76.0,8.0,80.4,13.6"}
+        if not has_tamil:
+            photon_query["lang"] = "en"
         try:
-            payload = fetch_json(
-                f"{NOMINATIM_SEARCH}?{params}",
-                timeout=6,
+            photon_payload = fetch_json(
+                f"https://photon.komoot.io/api/?{urllib.parse.urlencode(photon_query)}",
+                timeout=5,
                 headers={"Accept-Language": "en"},
             )
-            for result in payload:
-                address = result.get("address", {})
-                if address.get("state", "").casefold() not in ("tamil nadu", "tamilnadu", "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u0ba8\u0bbe\u0b9f\u0bc1"):
+            for feature in photon_payload.get("features", []):
+                props = feature.get("properties", {})
+                coords = feature.get("geometry", {}).get("coordinates", [])
+                if len(coords) < 2:
                     continue
-                name = result.get("name") or result.get("display_name", "Tamil Nadu place").split(",")[0]
+                lng, lat = float(coords[0]), float(coords[1])
+                if not (8.0 <= lat <= 13.6 and 76.0 <= lng <= 80.4):
+                    continue
+                cc = str(props.get("countrycode", "")).upper()
+                if cc and cc != "IN":
+                    continue
+                state = str(props.get("state", "")).strip()
+                state_cf = state.casefold()
+                if any(other in state_cf for other in non_tn_states):
+                    continue
+                name = str(
+                    props.get("name") or props.get("street") or props.get("district") or props.get("city") or ""
+                ).strip()
+                if not name:
+                    continue
+                parts = []
+                for part in (props.get("district") or props.get("locality") or props.get("street"), props.get("city") or props.get("county") or state):
+                    text = str(part or "").strip()
+                    if text and text.casefold() != name.casefold() and text.casefold() not in [p.casefold() for p in parts]:
+                        parts.append(text)
                 remote.append(
                     {
                         "name": name,
-                        "district": address.get("state_district") or address.get("county") or "Tamil Nadu",
-                        "lat": float(result["lat"]),
-                        "lng": float(result["lon"]),
-                        "source": "geocoding",
-                        "admin1": address.get("state", ""),
+                        "district": ", ".join(parts) or "Tamil Nadu",
+                        "lat": lat,
+                        "lng": lng,
+                        "source": "photon",
+                        "admin1": state,
                     }
                 )
         except (OSError, ValueError, KeyError, TypeError):
             remote = []
 
-    remote.sort(key=lambda result: (result["admin1"] != "Tamil Nadu", result["name"].casefold()))
+        if len(remote) < 4:
+            q_text = clean_query if "tamil nadu" in normalized else f"{clean_query}, Tamil Nadu, India"
+            params = urllib.parse.urlencode(
+                {"q": q_text, "format": "jsonv2", "addressdetails": 1, "limit": 8}
+            )
+            try:
+                payload = fetch_json(
+                    f"{NOMINATIM_SEARCH}?{params}",
+                    timeout=6,
+                    headers={"Accept-Language": "en"},
+                )
+                for result in payload:
+                    address = result.get("address", {})
+                    state = str(address.get("state", "")).strip()
+                    state_cf = state.casefold()
+                    if any(other in state_cf for other in non_tn_states):
+                        continue
+                    lat, lng = float(result["lat"]), float(result["lon"])
+                    if not (8.0 <= lat <= 13.6 and 76.0 <= lng <= 80.4):
+                        continue
+                    if state_cf and state_cf not in tn_states:
+                        continue
+                    name = result.get("name") or result.get("display_name", "Tamil Nadu place").split(",")[0]
+                    remote.append(
+                        {
+                            "name": name,
+                            "district": address.get("suburb") or address.get("city") or address.get("state_district") or address.get("county") or "Tamil Nadu",
+                            "lat": lat,
+                            "lng": lng,
+                            "source": "geocoding",
+                            "admin1": state,
+                        }
+                    )
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+
+    remote.sort(key=lambda result: (str(result.get("admin1", "")).casefold() not in tn_states,))
     combined = presets + remote
     unique = []
     seen = set()

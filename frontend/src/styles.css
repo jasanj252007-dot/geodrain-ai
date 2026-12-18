@@ -3980,3 +3980,49 @@ button {
   cursor: default !important;
   pointer-events: none;
 }
+/* === GeoDrain Step 2H: Solid Saved Place Picker Popup === */
+.theme-light .saved-place-picker,
+.theme-dark .saved-place-picker {
+  background: #0F172A !important;
+  border: 1px solid #334155 !important;
+  color: #F8FAFC !important;
+  opacity: 1 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  z-index: 3000 !important;
+  overflow: visible !important;
+  box-shadow: 0 18px 42px rgba(2, 6, 23, 0.72) !important;
+}
+
+.theme-light .saved-picker-heading,
+.theme-dark .saved-picker-heading,
+.theme-light .saved-picker-heading strong,
+.theme-dark .saved-picker-heading strong {
+  color: #F8FAFC !important;
+}
+
+.theme-light .saved-place-picker .location-search,
+.theme-dark .saved-place-picker .location-search {
+  position: relative !important;
+  z-index: 3100 !important;
+}
+
+.theme-light .saved-place-picker .location-search input,
+.theme-dark .saved-place-picker .location-search input {
+  background: #1E293B !important;
+  color: #F8FAFC !important;
+  border-color: #475569 !important;
+}
+
+.theme-light .saved-place-picker .saved-picker-actions button,
+.theme-dark .saved-place-picker .saved-picker-actions button {
+  background: #1E293B !important;
+  color: #F8FAFC !important;
+  border-color: #475569 !important;
+}
+
+.theme-light .saved-place-picker .saved-picker-actions button:hover,
+.theme-dark .saved-place-picker .saved-picker-actions button:hover {
+  background: #2563EB !important;
+  border-color: #3B82F6 !important;
+}
