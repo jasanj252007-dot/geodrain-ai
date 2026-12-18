@@ -3746,3 +3746,88 @@ button {
   border-radius: 8px;
   font-weight: 600;
 }
+/* === GeoDrain Step 2C: Route, Charts & Report Sidebar Contrast === */
+.theme-light .route-comparison-card,
+.theme-dark .route-comparison-card {
+  background: #1E293B !important;
+  border-color: #334155;
+  color: #F8FAFC !important;
+}
+
+.theme-light .route-comparison-heading,
+.theme-dark .route-comparison-heading {
+  color: #F8FAFC !important;
+}
+
+.theme-light .route-option,
+.theme-dark .route-option {
+  background: #0F172A !important;
+  border-color: #334155;
+  color: #E2E8F0 !important;
+}
+
+.theme-light .route-option-title,
+.theme-light .route-option-title strong,
+.theme-dark .route-option-title,
+.theme-dark .route-option-title strong {
+  color: #F8FAFC !important;
+}
+
+.theme-light .route-option p,
+.theme-light .route-option-stats,
+.theme-dark .route-option p,
+.theme-dark .route-option-stats {
+  color: #CBD5E1 !important;
+}
+
+.theme-light .analytics-chart-card,
+.theme-dark .analytics-chart-card {
+  background: #1E293B !important;
+  border-color: #334155;
+  color: #E2E8F0 !important;
+}
+
+.theme-light .analytics-chart-heading,
+.theme-light .analytics-chart-heading span,
+.theme-dark .analytics-chart-heading,
+.theme-dark .analytics-chart-heading span {
+  color: #F8FAFC !important;
+}
+
+.theme-light .analytics-chart-heading small,
+.theme-dark .analytics-chart-heading small {
+  color: #CBD5E1 !important;
+}
+
+.theme-light .planner-priority-list p,
+.theme-dark .planner-priority-list p {
+  color: #CBD5E1 !important;
+}
+
+.theme-light .report-field-label,
+.theme-dark .report-field-label {
+  color: #F8FAFC !important;
+}
+
+.theme-light .report-field-label > span,
+.theme-dark .report-field-label > span {
+  color: #CBD5E1 !important;
+}
+
+.theme-light .report-select,
+.theme-light .report-description,
+.theme-dark .report-select,
+.theme-dark .report-description {
+  color: #F8FAFC !important;
+  background: #0F172A !important;
+  border-color: #475569;
+}
+
+.theme-light .upload-photo-button,
+.theme-light .sample-photo-button,
+.theme-dark .upload-photo-button,
+.theme-dark .sample-photo-button {
+  color: #F8FAFC !important;
+  background: #1E293B !important;
+  border-color: #475569;
+}

@@ -691,7 +691,7 @@ function App() {
   const [theme, setTheme] = useState("light");
   const [recenterRequest, setRecenterRequest] = useState(0);
   const [flyRequest, setFlyRequest] = useState(0);
-  const [rainfall, setRainfall] = useState(50);
+  const [rainfall, setRainfall] = useState(0);
   const [activeTool, setActiveTool] = useState("flood");
   const [panelOpen, setPanelOpen] = useState(true);
   const [selectedLocation, setSelectedLocation] = useState(DEFAULT_LOCATION);
