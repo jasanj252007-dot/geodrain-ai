@@ -459,6 +459,22 @@ function escapeHtml(value) {
   })[character]);
 }
 
+const LOCAL_TN_POIS = [
+  { name: "Francis Xavier Engineering College (FXEC)", district: "College · Vannarpettai, Tirunelveli", lat: 8.7313585, lng: 77.7241686, source: "local", aliases: ["fx", "fxec", "francis xavier", "francis xavier college", "francis xavier engineering college", "vannarpettai"] },
+  { name: "Chennai T. Nagar", district: "Chennai", lat: 13.0418, lng: 80.2341, source: "local", aliases: ["chennai", "t nagar", "tnagar"] },
+  { name: "Tirunelveli", district: "Tirunelveli", lat: 8.7139, lng: 77.7567, source: "local", aliases: ["nellai", "tvl"] },
+  { name: "Madurai", district: "Madurai", lat: 9.9252, lng: 78.1198, source: "local", aliases: ["madurai"] },
+  { name: "Coimbatore", district: "Coimbatore", lat: 11.0168, lng: 76.9558, source: "local", aliases: ["kovai", "cbe"] },
+  { name: "Trichy", district: "Tiruchirappalli", lat: 10.7905, lng: 78.7047, source: "local", aliases: ["tiruchirappalli", "trichy"] },
+  { name: "Salem", district: "Salem", lat: 11.6643, lng: 78.1460, source: "local", aliases: ["salem"] },
+  { name: "Thanjavur", district: "Thanjavur", lat: 10.7870, lng: 79.1378, source: "local", aliases: ["tanjore", "thanjavur"] },
+  { name: "Thoothukudi", district: "Thoothukudi", lat: 8.7642, lng: 78.1348, source: "local", aliases: ["tuticorin", "thoothukudi"] },
+  { name: "Nagercoil", district: "Kanniyakumari", lat: 8.1833, lng: 77.4119, source: "local", aliases: ["nagercoil", "kanniyakumari", "kanyakumari"] },
+  { name: "Erode", district: "Erode", lat: 11.3410, lng: 77.7172, source: "local", aliases: ["erode"] },
+  { name: "Vellore", district: "Vellore", lat: 12.9165, lng: 79.1325, source: "local", aliases: ["vellore"] },
+  { name: "Avadi", district: "Tiruvallur", lat: 13.1770, lng: 80.0975, source: "local", aliases: ["avadi", "tiruvallur"] },
+];
+
 function LocationSearch({ id, value, onSelect, placeholder, label }) {
   const [query, setQuery] = useState(value?.name || "");
   const [results, setResults] = useState([]);
@@ -588,15 +604,26 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
       let photonFallbackDone = true;
       let backendDone = false;
 
+      const qLower = searchTerm.toLowerCase();
+      const qWords = qLower.split(/\s+/).filter((w) => w.length >= 2);
+      const localMatches = LOCAL_TN_POIS.filter((item) => {
+        const haystack = [item.name, item.district, ...(item.aliases || [])].join(" ").toLowerCase();
+        return haystack.includes(qLower) || (qWords.length > 1 && qWords.every((w) => haystack.includes(w)));
+      }).map(({ aliases, ...clean }) => clean);
+
       const flush = () => {
         if (controller.signal.aborted) return;
         const sortedPhoton = [...photonItems].sort((a, b) => (a._tn ?? 1) - (b._tn ?? 1));
-        const merged = mergeUnique(sortedPhoton, backendItems);
+        const merged = mergeUnique([...localMatches, ...sortedPhoton], backendItems);
         setResults(merged);
         if ((photonDone && merged.length > 0) || (photonDone && photonFallbackDone && backendDone)) {
           setSearching(false);
         }
       };
+
+      if (localMatches.length > 0) {
+        flush();
+      }
 
       fetchPhoton(searchTerm, 15)
         .then((primaryItems) => {
@@ -712,7 +739,7 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
           ) : searching ? (
             <div className="location-suggestion-status" role="status">Searching Tamil Nadu places...</div>
           ) : (
-            <div className="location-suggestion-status" role="status">No match found. Try full name + city (college, hospital, mall) or use GPS / Map pin.</div>
+            <div className="location-suggestion-status" role="status">Not listed on OpenStreetMap yet. Try a nearby area (e.g. Vannarpettai) or tap Use map location / GPS.</div>
           )}
         </div>
       )}
