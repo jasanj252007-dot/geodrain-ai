@@ -467,7 +467,7 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
 
   useEffect(() => {
     setQuery(value?.name || "");
-  }, [value]);
+  }, [value?.name, value?.lat, value?.lng]);
 
   useEffect(() => {
     const searchTerm = query.trim();
@@ -478,6 +478,9 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
     }
 
     const controller = new AbortController();
+    let backendController = null;
+    let backendTimeoutId = null;
+
     const timeoutId = window.setTimeout(() => {
       setSearching(true);
 
@@ -488,6 +491,26 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
       const isTnState = (stateText) => {
         const s = String(stateText || "").trim().toLowerCase();
         return s === "tamil nadu" || s === "tamilnadu" || s.includes("தமிழ்நாடு");
+      };
+      const typeLabels = {
+        college: "College",
+        university: "University",
+        school: "School",
+        hospital: "Hospital",
+        clinic: "Clinic",
+        mall: "Mall",
+        marketplace: "Market",
+        place_of_worship: "Worship place",
+        bus_station: "Bus stand",
+        bus_stop: "Bus stop",
+        station: "Railway station",
+        theatre: "Theatre",
+        bank: "Bank",
+        restaurant: "Restaurant",
+        hotel: "Hotel",
+        office: "Office",
+        commercial: "Commercial",
+        government: "Govt. office",
       };
       const buildPhotonItems = (features) => {
         const items = [];
@@ -517,9 +540,13 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
               uniqueParts.push(clean);
             }
           }
+          const typeText = typeLabels[String(props.osm_value || "").toLowerCase()] || "";
+          if (typeText && !name.toLowerCase().includes(typeText.toLowerCase())) {
+            uniqueParts.unshift(typeText);
+          }
           items.push({
             name,
-            district: uniqueParts.join(", ") || "Tamil Nadu",
+            district: uniqueParts.join(" · ") || "Tamil Nadu",
             lat,
             lng,
             source: "photon",
@@ -536,7 +563,7 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
           const lat = Number(item.lat);
           const lng = Number(item.lng);
           if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-          const key = `${String(item.name).trim().toLowerCase()}|${lat.toFixed(3)}|${lng.toFixed(3)}`;
+          const key = `${String(item.name).trim().toLowerCase()}|${lat.toFixed(2)}|${lng.toFixed(2)}`;
           if (seen.has(key)) continue;
           seen.add(key);
           const { _tn, ...clean } = item;
@@ -544,10 +571,21 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
         }
         return merged.slice(0, 10);
       };
+      const fetchPhoton = (qText, limitNum) =>
+        fetch(
+          `https://photon.komoot.io/api/?q=${encodeURIComponent(qText)}&limit=${limitNum}&bbox=76.0,8.0,80.4,13.6`,
+          { signal: controller.signal },
+        )
+          .then((response) => {
+            if (!response.ok) throw new Error(`Photon HTTP ${response.status}`);
+            return response.json();
+          })
+          .then((data) => buildPhotonItems(data?.features));
 
       let photonItems = [];
       let backendItems = [];
       let photonDone = false;
+      let photonFallbackDone = true;
       let backendDone = false;
 
       const flush = () => {
@@ -555,52 +593,80 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
         const sortedPhoton = [...photonItems].sort((a, b) => (a._tn ?? 1) - (b._tn ?? 1));
         const merged = mergeUnique(sortedPhoton, backendItems);
         setResults(merged);
-        if (photonDone && (merged.length > 0 || backendDone)) {
+        if ((photonDone && merged.length > 0) || (photonDone && photonFallbackDone && backendDone)) {
           setSearching(false);
         }
       };
 
-      const hasTamil = /[\u0B80-\u0BFF]/.test(searchTerm);
-      const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(searchTerm)}&limit=10&bbox=76.0,8.0,80.4,13.6${hasTamil ? "" : "&lang=en"}`;
-
-      fetch(photonUrl, { signal: controller.signal })
-        .then((response) => {
-          if (!response.ok) throw new Error("Photon search failed");
-          return response.json();
-        })
-        .then((data) => {
-          photonItems = buildPhotonItems(data?.features);
-        })
-        .catch(() => {
-          photonItems = [];
-        })
-        .finally(() => {
+      fetchPhoton(searchTerm, 15)
+        .then((primaryItems) => {
+          photonItems = primaryItems;
           photonDone = true;
+          if (
+            primaryItems.length < 4 &&
+            searchTerm.length >= 3 &&
+            !searchTerm.toLowerCase().includes("tamil nadu") &&
+            !controller.signal.aborted
+          ) {
+            photonFallbackDone = false;
+            flush();
+            return fetchPhoton(`${searchTerm} Tamil Nadu`, 12)
+              .then((extraItems) => {
+                photonItems = [...primaryItems, ...extraItems];
+              })
+              .catch((err) => {
+                if (err?.name !== "AbortError") console.warn("Photon TN fallback error:", err);
+              })
+              .finally(() => {
+                photonFallbackDone = true;
+                flush();
+              });
+          }
+          flush();
+          return undefined;
+        })
+        .catch((err) => {
+          if (err?.name !== "AbortError") console.warn("Photon search error:", err);
+          photonItems = [];
+          photonDone = true;
+          photonFallbackDone = true;
           flush();
         });
 
+      backendController = new AbortController();
+      backendTimeoutId = window.setTimeout(() => {
+        if (backendController) backendController.abort();
+      }, 4000);
+
       fetch(`${API_BASE_URL}/api/locations/search?q=${encodeURIComponent(searchTerm)}`, {
-        signal: controller.signal,
+        signal: backendController.signal,
       })
         .then((response) => {
-          if (!response.ok) throw new Error("Location search failed");
+          if (!response.ok) throw new Error(`Backend search HTTP ${response.status}`);
           return response.json();
         })
         .then((data) => {
           backendItems = Array.isArray(data?.results) ? data.results : [];
         })
-        .catch(() => {
+        .catch((err) => {
+          if (err?.name !== "AbortError") console.warn("Backend search error:", err);
           backendItems = [];
         })
         .finally(() => {
+          if (backendTimeoutId) {
+            window.clearTimeout(backendTimeoutId);
+            backendTimeoutId = null;
+          }
           backendDone = true;
           flush();
         });
-    }, 220);
+    }, 260);
 
     return () => {
       window.clearTimeout(timeoutId);
+      if (backendTimeoutId) window.clearTimeout(backendTimeoutId);
       controller.abort();
+      if (backendController) backendController.abort();
     };
   }, [open, query]);
 
@@ -628,20 +694,26 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
         onBlur={() => window.setTimeout(() => setOpen(false), 160)}
       />
       {searching && <LoaderCircle size={14} className="loading-icon" />}
-      {open && results.length > 0 && (
+      {open && (results.length > 0 || query.trim().length >= 2) && (
         <div className="location-suggestions" role="listbox">
-          {results.map((result, index) => (
-            <button
-              key={`${result.lat}-${result.lng}-${index}`}
-              type="button"
-              role="option"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => chooseLocation(result)}
-            >
-              <MapPin size={14} />
-              <span><strong>{result.name}</strong><small>{result.district || "Tamil Nadu"}</small></span>
-            </button>
-          ))}
+          {results.length > 0 ? (
+            results.map((result, index) => (
+              <button
+                key={`${result.lat}-${result.lng}-${index}`}
+                type="button"
+                role="option"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => chooseLocation(result)}
+              >
+                <MapPin size={14} />
+                <span><strong>{result.name}</strong><small>{result.district || "Tamil Nadu"}</small></span>
+              </button>
+            ))
+          ) : searching ? (
+            <div className="location-suggestion-status" role="status">Searching Tamil Nadu places...</div>
+          ) : (
+            <div className="location-suggestion-status" role="status">No match found. Try full name + city (college, hospital, mall) or use GPS / Map pin.</div>
+          )}
         </div>
       )}
     </div>
