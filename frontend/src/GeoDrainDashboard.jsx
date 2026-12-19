@@ -458,16 +458,17 @@ function RouteProfileChart({ normalRoute, safeRoute }) {
   if (!normalElev.length || !safeElev.length) return null;
 
   const width = 620;
-  const height = 200;
+  const height = 228;
   const padding = 12;
-  const topHeight = 82;
+  const elevHeight = 72;
+  const depthHeight = 62;
   const elevationMin = Math.min(...normalElev, ...safeElev);
   const elevationMax = Math.max(...normalElev, ...safeElev);
   const depthMax = Math.max(2, ...normalDepth, ...safeDepth);
-  const normalElevPath = svgLine(normalElev, width, topHeight, padding, elevationMin, elevationMax);
-  const safeElevPath = svgLine(safeElev, width, topHeight, padding, elevationMin, elevationMax);
-  const normalDepthPath = svgLine(normalDepth, width, topHeight, padding, 0, depthMax);
-  const safeDepthPath = svgLine(safeDepth, width, topHeight, padding, 0, depthMax);
+  const normalElevPath = svgLine(normalElev, width, elevHeight, 6, elevationMin, elevationMax);
+  const safeElevPath = svgLine(safeElev, width, elevHeight, 6, elevationMin, elevationMax);
+  const normalDepthPath = svgLine(normalDepth, width, depthHeight, 6, 0, depthMax);
+  const safeDepthPath = svgLine(safeDepth, width, depthHeight, 6, 0, depthMax);
   const avoided = (safeRoute?.water_depth_saved_cm || 0) > 0 || (safeRoute?.reports_avoided || 0) > 0;
   const hasWater = (safeRoute?.max_water_depth_cm || 0) >= 1;
   const badgeText = avoided ? "Waterlogging avoided" : hasWater ? `Peak ${safeRoute.max_water_depth_cm} cm` : "Dry route";
@@ -479,14 +480,14 @@ function RouteProfileChart({ normalRoute, safeRoute }) {
         <strong className={`water-avoided-badge ${hasWater && !avoided ? "badge-wet" : ""}`}><ShieldCheck size={12} />{badgeText}</strong>
       </div>
       <svg className="route-profile-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Route elevation and water depth comparison">
-        <text x="3" y="17" className="chart-axis-label">Elevation ({Math.round(elevationMin)}–{Math.round(elevationMax)} m)</text>
+        <text x={padding} y="17" className="chart-axis-label">Elevation ({Math.round(elevationMin)}–{Math.round(elevationMax)} m)</text>
         <line x1={padding} y1="25" x2={width - padding} y2="25" className="chart-gridline" />
-        <g transform="translate(0 5)"><path d={normalElevPath} className="route-normal-chart-line" /><path d={safeElevPath} className="route-safe-chart-line" /></g>
-        <text x="3" y="112" className="chart-axis-label">Water depth (max {Math.max(...safeDepth, 0).toFixed(1)} cm)</text>
-        <line x1={padding} y1="120" x2={width - padding} y2="120" className="chart-gridline" />
-        <g transform="translate(0 100)"><path d={normalDepthPath} className="route-normal-chart-line" /><path d={safeDepthPath} className="route-safe-chart-line" /></g>
-        <text x={padding} y="194" className="chart-axis-label">Start</text>
-        <text x={width - padding} y="194" textAnchor="end" className="chart-axis-label">Destination</text>
+        <g transform="translate(0 28)"><path d={normalElevPath} className="route-normal-chart-line" /><path d={safeElevPath} className="route-safe-chart-line" /></g>
+        <text x={padding} y="122" className="chart-axis-label">Water depth (max {Math.max(...safeDepth, 0).toFixed(1)} cm)</text>
+        <line x1={padding} y1="130" x2={width - padding} y2="130" className="chart-gridline" />
+        <g transform="translate(0 133)"><path d={normalDepthPath} className="route-normal-chart-line" /><path d={safeDepthPath} className="route-safe-chart-line" /></g>
+        <text x={padding} y="218" className="chart-axis-label">Start</text>
+        <text x={width - padding} y="218" textAnchor="end" className="chart-axis-label">Destination</text>
       </svg>
       <div className="chart-legend"><span><i className="normal-route-key" />Direct route</span><span><i className="safe-route-key" />Selected route</span></div>
     </div>
@@ -791,20 +792,52 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
   );
 }
 
-function MapBehavior({ location, scanEnabled, pickMode, onScan, onPick, onTap, routeCoordinates, panelOpen, mobileDrawerOpen, flyRequest, livePosition = null, followLive = false }) {
+function MapBehavior({ location, scanEnabled, pickMode, onScan, onPick, onTap, routeCoordinates, panelOpen, mobileDrawerOpen, flyRequest, livePosition = null, followLive = false, followPaused = false, recenterTick = 0, onUserPan = null }) {
   const map = useMap();
+  const prevLocationRef = useRef({ lat: location.lat, lng: location.lng });
+  const prevRouteSigRef = useRef("");
+  const initialLiveCenteredRef = useRef(false);
 
   useEffect(() => {
-    if (!followLive) {
+    const pause = () => onUserPan?.();
+    const onTouchStart = (event) => {
+      if (event.touches && event.touches.length >= 2) {
+        onUserPan?.();
+      }
+    };
+    const container = map.getContainer();
+    map.on("dragstart", pause);
+    container.addEventListener("wheel", pause, { passive: true });
+    container.addEventListener("touchstart", onTouchStart, { passive: true });
+    return () => {
+      map.off("dragstart", pause);
+      container.removeEventListener("wheel", pause);
+      container.removeEventListener("touchstart", onTouchStart);
+    };
+  }, [map, onUserPan]);
+
+  useEffect(() => {
+    const prev = prevLocationRef.current;
+    const changed = Math.abs(prev.lat - location.lat) > 0.00001 || Math.abs(prev.lng - location.lng) > 0.00001;
+    prevLocationRef.current = { lat: location.lat, lng: location.lng };
+    if (changed && !followLive) {
       map.flyTo([location.lat, location.lng], 15, { duration: 0.6 });
     }
   }, [map, location.lat, location.lng, followLive]);
 
   useEffect(() => {
-    if (followLive && livePosition) {
-      map.flyTo([livePosition.lat, livePosition.lng], Math.max(map.getZoom(), 16), { duration: 0.5 });
+    if (!followLive) {
+      initialLiveCenteredRef.current = false;
+      return;
     }
-  }, [map, followLive, livePosition]);
+    if (followPaused || !livePosition) return;
+    if (!initialLiveCenteredRef.current) {
+      initialLiveCenteredRef.current = true;
+      map.setView([livePosition.lat, livePosition.lng], Math.max(map.getZoom(), 15), { animate: true });
+    } else {
+      map.panTo([livePosition.lat, livePosition.lng], { animate: true, duration: 0.35 });
+    }
+  }, [map, followLive, followPaused, livePosition, recenterTick]);
 
   useEffect(() => {
     if (flyRequest > 0) {
@@ -831,7 +864,13 @@ function MapBehavior({ location, scanEnabled, pickMode, onScan, onPick, onTap, r
 
   useEffect(() => {
     if (routeCoordinates.length > 1 && !followLive) {
-      map.fitBounds(routeCoordinates, { padding: [68, 68], maxZoom: 14, animate: true });
+      const firstPt = routeCoordinates[0];
+      const lastPt = routeCoordinates[routeCoordinates.length - 1];
+      const sig = `${routeCoordinates.length}:${firstPt[0].toFixed(4)},${firstPt[1].toFixed(4)}:${lastPt[0].toFixed(4)},${lastPt[1].toFixed(4)}`;
+      if (sig !== prevRouteSigRef.current) {
+        prevRouteSigRef.current = sig;
+        map.fitBounds(routeCoordinates, { padding: [68, 68], maxZoom: 14, animate: true });
+      }
     }
   }, [map, routeCoordinates]);
 
@@ -1050,7 +1089,10 @@ function App() {
   const [travelMode, setTravelMode] = useState("car");
   const [livePosition, setLivePosition] = useState(null);
   const [isLiveTracking, setIsLiveTracking] = useState(false);
+  const [liveFollowPaused, setLiveFollowPaused] = useState(false);
+  const [liveRecenterTick, setLiveRecenterTick] = useState(0);
   const gpsWatchRef = useRef(null);
+  const lastLivePosRef = useRef(null);
   const [reportTab, setReportTab] = useState("citizen");
   const [reportLocation, setReportLocation] = useState(DEFAULT_LOCATION);
   const [reportIssue, setReportIssue] = useState(ISSUE_TYPES[0]);
@@ -1694,7 +1736,20 @@ function App() {
       navigator.geolocation.clearWatch(gpsWatchRef.current);
       gpsWatchRef.current = null;
     }
+    lastLivePosRef.current = null;
+    setLiveFollowPaused(false);
     setIsLiveTracking(false);
+  }
+
+  function handleUserPanMap() {
+    if (isLiveTracking) {
+      setLiveFollowPaused(true);
+    }
+  }
+
+  function recenterLiveMap() {
+    setLiveFollowPaused(false);
+    setLiveRecenterTick((count) => count + 1);
   }
 
   function toggleLiveTracking() {
@@ -1710,6 +1765,8 @@ function App() {
       return;
     }
     let setInitialOrigin = false;
+    lastLivePosRef.current = null;
+    setLiveFollowPaused(false);
     setGpsStatus("loading");
     setIsLiveTracking(true);
     setActiveTool("route");
@@ -1728,6 +1785,15 @@ function App() {
           lng: coords.longitude,
           accuracy: Math.max(15, Math.min(250, Math.round(coords.accuracy || 25))),
         };
+        const prevPt = lastLivePosRef.current;
+        if (prevPt) {
+          const movedM = distanceMeters(prevPt, pt);
+          const accImproved = (prevPt.accuracy || 999) - (pt.accuracy || 999) > 20;
+          if (movedM < 8 && !accImproved) {
+            return;
+          }
+        }
+        lastLivePosRef.current = pt;
         setLivePosition(pt);
         setGpsStatus("ready");
         if (!setInitialOrigin) {
@@ -2325,9 +2391,6 @@ function App() {
                   <span className="simulator-heading-icon"><Navigation size={16} /></span>
                   <div><h2>Safe routes</h2><p>Compare flood risk &amp; active reports</p></div>
                 </div>
-                <button className="swap-route-btn" type="button" aria-label="Swap start and destination" title="Swap A and B" onClick={swapRouteEndpoints}>
-                  <ArrowUpDown size={15} />
-                </button>
               </div>
               <div className="route-search-row">
                 <span className="route-stop-dot route-stop-a">A</span>
@@ -2340,6 +2403,7 @@ function App() {
               <div className="route-search-row">
                 <span className="route-stop-dot route-stop-b">B</span>
                 <LocationSearch id="route-end-search" value={routeEnd} onSelect={setRouteEnd} placeholder="Search destination" label="Route destination" />
+                <button className="pick-map-icon-btn route-swap-inline-btn" type="button" aria-label="Swap start and destination" title="Swap A and B" onClick={swapRouteEndpoints}><ArrowUpDown size={15} /></button>
                 <button className={`pick-map-icon-btn ${pickMode === "destination" ? "pick-map-active" : ""}`} type="button" aria-label="Pick destination on map" title="Pick destination on map" onClick={() => { setPickMode(pickMode === "destination" ? null : "destination"); setScanEnabled(false); }}><MapPinned size={16} /></button>
               </div>
               <div className="travel-mode-tabs" role="group" aria-label="Travel mode">
@@ -2668,6 +2732,9 @@ function App() {
               flyRequest={flyRequest}
               livePosition={livePosition}
               followLive={isLiveTracking && activeTool === "route"}
+              followPaused={liveFollowPaused}
+              recenterTick={liveRecenterTick}
+              onUserPan={handleUserPanMap}
             />
             <RiskZones zones={activeMapZones} onZoneClick={handleZoneSelect} rainfall={rainfall} showLow={activeTool === "planner"} />
             {activeTool === "flood" && highRiskDetected && safeGround && (
@@ -2729,7 +2796,7 @@ function App() {
                   interactive={false}
                   pathOptions={{ color: "#38bdf8", fillColor: "#38bdf8", fillOpacity: 0.14, weight: 1.5 }}
                 />
-                <Marker position={[livePosition.lat, livePosition.lng]} icon={liveLocationIcon}>
+                <Marker position={[livePosition.lat, livePosition.lng]} icon={liveLocationIcon} zIndexOffset={1200}>
                   <Popup>Your live location</Popup>
                 </Marker>
               </>
@@ -2765,7 +2832,15 @@ function App() {
           {activeTool === "flood" || activeTool === "planner" || activeTool === "food" || activeTool === "more" ? (
             <div className="risk-legend" aria-label="Flood risk legend"><strong>Flood risk</strong><span><i className="legend-high" />High</span><span><i className="legend-medium" />Medium</span><span><i className="legend-low" />Low</span></div>
           ) : activeTool === "route" ? (
+            <>
+            {isLiveTracking && liveFollowPaused && livePosition && (
+              <button className="live-recenter-pill" type="button" onClick={recenterLiveMap}>
+                <LocateFixed size={15} aria-hidden="true" />
+                <span>Re-center</span>
+              </button>
+            )}
             <div className="route-map-legend"><span><i className="safe-route-key" />Selected</span><span><i className="alt-route-key" />Alternate</span><span><i className="report-active-key" />Report</span></div>
+          </>
           ) : (
             <div className="report-map-legend"><span><i className="report-active-key" />Active report</span><span><i className="report-cleared-key" />Cleared</span></div>
           )}
