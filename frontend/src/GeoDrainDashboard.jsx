@@ -58,6 +58,11 @@ import {
   Shield,
   Utensils,
   X,
+  ArrowUpDown,
+  Bike,
+  Car,
+  ExternalLink,
+  Footprints,
   WifiOff,
 } from "lucide-react";
 import markerIconUrl from "leaflet/dist/images/marker-icon.png";
@@ -910,6 +915,97 @@ function RainfallControl({ rainfall, onChange }) {
   );
 }
 
+const TRAVEL_MODES = [
+  { id: "car", label: "Car", labelTa: "\u0B95\u0BBE\u0BB0\u0BCD", gmap: "driving", speedKmh: null, cautionCm: 15, avoidCm: 25, icon: Car },
+  { id: "bike", label: "Bike", labelTa: "\u0BAA\u0BC8\u0B95\u0BCD", gmap: "driving", speedKmh: 28, cautionCm: 8, avoidCm: 15, icon: Bike },
+  { id: "walk", label: "Walk", labelTa: "\u0BA8\u0B9F\u0BC8", gmap: "walking", speedKmh: 4.5, cautionCm: 10, avoidCm: 25, icon: Footprints },
+];
+
+function estimateModeDuration(route, modeId) {
+  if (!route) return 0;
+  const distKm = Number(route.distance_km) || 0;
+  const driveMin = Number(route.duration_min) || 0;
+  if (modeId === "car") return driveMin;
+  if (modeId === "bike") return Number(Math.max(driveMin, (distKm / 28) * 60).toFixed(1));
+  return Number(((distKm / 4.5) * 60).toFixed(1));
+}
+
+function getModeSafetyNote(depthCm, mode, reportCount) {
+  const depth = Number(depthCm) || 0;
+  if (depth >= mode.avoidCm) {
+    return mode.id === "bike"
+      ? "Avoid on two-wheeler \u2014 deep water"
+      : mode.id === "walk"
+        ? "Avoid walking \u2014 deep water"
+        : "Avoid route \u2014 stall risk";
+  }
+  if (depth >= mode.cautionCm) {
+    return mode.id === "bike"
+      ? "Caution: slippery / exhaust risk"
+      : mode.id === "walk"
+        ? "Caution: ankle-deep water"
+        : "Caution: slow through water";
+  }
+  if (reportCount > 0) {
+    return `${reportCount} active report${reportCount > 1 ? "s" : ""} near this road`;
+  }
+  return "";
+}
+
+function getNextHoursTrend(forecast, hours = 6) {
+  if (!Array.isArray(forecast) || !forecast.length) {
+    return { items: [], next3Mm: 0, next6Mm: 0, peakMm: 0, trend: "dry" };
+  }
+  const nowMs = Date.now();
+  const parsed = forecast
+    .map((pt) => {
+      const raw = String(pt?.time || "");
+      const hasTz = /Z|[+-]\d\d:\d\d$/.test(raw);
+      const ts = Date.parse(raw && !hasTz ? `${raw}+05:30` : raw);
+      const rainMm = pt?.rain_mm == null ? 0 : Math.max(0, Number(pt.rain_mm) || 0);
+      return { time: raw, ts, rainMm };
+    })
+    .filter((item) => Number.isFinite(item.ts) && item.ts >= nowMs - 30 * 60 * 1000)
+    .slice(0, hours);
+
+  if (!parsed.length) {
+    return { items: [], next3Mm: 0, next6Mm: 0, peakMm: 0, trend: "dry" };
+  }
+
+  const fmt = new Intl.DateTimeFormat("en-IN", {
+    hour: "numeric",
+    hour12: true,
+    timeZone: "Asia/Kolkata",
+  });
+  const items = parsed.map((item) => ({
+    ...item,
+    label: fmt.format(new Date(item.ts)).replace(" ", "").toLowerCase(),
+  }));
+
+  const first3 = items.slice(0, 3);
+  const last3 = items.slice(3, 6);
+  const next3Mm = first3.reduce((sum, x) => sum + x.rainMm, 0);
+  const late3Mm = last3.reduce((sum, x) => sum + x.rainMm, 0);
+  const next6Mm = next3Mm + late3Mm;
+  const peakMm = Math.max(...items.map((x) => x.rainMm), 0);
+
+  let trend = "dry";
+  if (peakMm >= 0.2) {
+    if (late3Mm > next3Mm + 0.5) trend = "rising";
+    else if (next3Mm > late3Mm + 0.5) trend = "clearing";
+    else trend = "steady";
+  }
+
+  return { items, next3Mm, next6Mm, peakMm, trend };
+}
+
+function buildGoogleMapsUrl(start, end, modeId) {
+  const mode = TRAVEL_MODES.find((m) => m.id === modeId) || TRAVEL_MODES[0];
+  const origin = `${Number(start.lat).toFixed(6)},${Number(start.lng).toFixed(6)}`;
+  const dest = `${Number(end.lat).toFixed(6)},${Number(end.lng).toFixed(6)}`;
+  return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(dest)}&travelmode=${mode.gmap}`;
+}
+
 function App() {
   const [backendStatus, setBackendStatus] = useState("checking");
   const [showSplash, setShowSplash] = useState(true);
@@ -932,6 +1028,8 @@ function App() {
   const [routeEnd, setRouteEnd] = useState(QUICK_LOCATIONS[1]);
   const [routeData, setRouteData] = useState(null);
   const [routeStatus, setRouteStatus] = useState("idle");
+  const [selectedRouteIdx, setSelectedRouteIdx] = useState(0);
+  const [travelMode, setTravelMode] = useState("car");
   const [reportTab, setReportTab] = useState("citizen");
   const [reportLocation, setReportLocation] = useState(DEFAULT_LOCATION);
   const [reportIssue, setReportIssue] = useState(ISSUE_TYPES[0]);
@@ -1086,6 +1184,7 @@ function App() {
         })
         .then((data) => {
           setRouteData(data);
+          setSelectedRouteIdx(0);
           setRouteStatus("ready");
         })
         .catch((error) => {
@@ -1096,7 +1195,7 @@ function App() {
       window.clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [activeTool, routeStart, routeEnd, rainfall]);
+  }, [activeTool, routeStart, routeEnd, rainfall, reportRevision]);
 
   useEffect(() => {
     if (activeTool !== "planner") return undefined;
@@ -1502,6 +1601,12 @@ function App() {
     selectLocation(location, false, true);
   }
 
+  function swapRouteEndpoints() {
+    setRouteStart(routeEnd);
+    setRouteEnd(routeStart);
+    setSelectedRouteIdx(0);
+  }
+
   function handleMapPick(point) {
     const mapLocation = {
       name: `Map point ${point.lat.toFixed(4)}, ${point.lng.toFixed(4)}`,
@@ -1729,7 +1834,23 @@ function App() {
     : isSatellite
       ? 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'
       : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
-  const routeCoordinates = routeData?.safe_route?.coordinates || [];
+  const routeOptions = Array.isArray(routeData?.alternate_routes) && routeData.alternate_routes.length > 0
+    ? routeData.alternate_routes
+    : routeData
+      ? [
+          { ...routeData.safe_route, route_id: "route-1", label: "Safest Route", is_recommended: true, route_reports: routeData.safe_route?.route_reports || [], active_report_count: routeData.safe_route?.active_report_count || 0 },
+          ...(routeData.normal_route && Math.abs((routeData.normal_route.distance_km || 0) - (routeData.safe_route?.distance_km || 0)) >= 0.05
+            ? [{ ...routeData.normal_route, route_id: "route-2", label: "Direct Route", is_recommended: false, route_reports: routeData.normal_route?.route_reports || [], active_report_count: routeData.normal_route?.active_report_count || 0 }]
+            : []),
+        ]
+      : [];
+  const safeRouteIdx = selectedRouteIdx < routeOptions.length ? selectedRouteIdx : 0;
+  const activeRoute = routeOptions[safeRouteIdx] || routeData?.safe_route || null;
+  const routeCoordinates = activeRoute?.coordinates || routeData?.safe_route?.coordinates || [];
+  const routeReports = Array.isArray(activeRoute?.route_reports) ? activeRoute.route_reports : [];
+  const rainTrend = getNextHoursTrend(weather?.hourly_forecast, 6);
+  const currentTravelMode = TRAVEL_MODES.find((m) => m.id === travelMode) || TRAVEL_MODES[0];
+  const gmapsRouteUrl = routeStart && routeEnd ? buildGoogleMapsUrl(routeStart, routeEnd, travelMode) : "";
   const activeToolConfig = tools.find((tool) => tool.id === activeTool);
   const activeMapZones = activeTool === "planner" ? plannerData?.zones || [] : zones;
   const plannerBaseline = plannerData?.baseline_summary;
@@ -1806,7 +1927,7 @@ function App() {
           <button className="theme-toggle desktop-theme-toggle" type="button" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}<span>{theme === "dark" ? "Light" : "Dark"}</span></button>
           <button className={`pitch-demo-button ${demoMode ? "demo-mode-active" : ""}`} type="button" aria-pressed={demoMode} onClick={() => { if (demoMode) { setDemoMode(false); setDemoStep(0); setHeavyRainTest(false); } else { setDemoMode(true); } }}><Compass size={15} />{demoMode ? "Exit Demo" : "Demo"}</button>
           <button className="download-report-button" type="button" onClick={downloadActionReport}><Download size={15} /><span>Download Action Report</span></button>
-          <div className="civic-score-badge"$1><Shield size={13} aria-hidden="true" /><strong>{civicRank}</strong><small>{civicPoints}</small></div>
+          <div className="civic-score-badge" title={`${civicPoints} local Civic Helper points`}><Shield size={13} aria-hidden="true" /><strong>{civicRank}</strong><small>{civicPoints}</small></div>
         </div>
       </header>
       {demoMode && (
@@ -1973,6 +2094,29 @@ function App() {
                 <p className={`weather-note weather-${weatherStatus}`} role="status">
                   {weatherStatus === "live" ? "Live • Open-Meteo" : weatherStatus === "offline" ? "Live weather temporarily unavailable" : "Loading live weather…"}
                 </p>
+                {rainTrend.items.length > 0 && (
+                  <div className="rain-trend-card" aria-label="Next 6 hours rain outlook">
+                    <div className="rain-trend-head">
+                      <span>Next 3h: <strong>{rainTrend.next3Mm.toFixed(1)} mm</strong></span>
+                      <span className={`rain-trend-badge trend-${rainTrend.trend}`}>
+                        {rainTrend.trend === "rising" ? "Rising" : rainTrend.trend === "clearing" ? "Easing" : rainTrend.trend === "steady" ? "Light rain" : "Dry"}
+                      </span>
+                    </div>
+                    <div className="rain-trend-bars">
+                      {rainTrend.items.map((item) => {
+                        const pct = rainTrend.peakMm > 0 ? Math.max(10, Math.round((item.rainMm / Math.max(rainTrend.peakMm, 2)) * 100)) : 5;
+                        return (
+                          <div className="rain-trend-col" key={item.time} title={`${item.label}: ${item.rainMm.toFixed(1)} mm`}>
+                            <div className="rain-trend-bar-wrap">
+                              <span className={`rain-trend-bar ${item.rainMm > 0 ? "rain-bar-wet" : ""}`} style={{ height: `${pct}%` }} />
+                            </div>
+                            <small>{item.label}</small>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
               {demoMode && (
                 <div className="demo-slider-card">
@@ -1993,9 +2137,14 @@ function App() {
             </section>
           ) : activeTool === "route" ? (
             <section className="route-panel" id="route-panel" aria-label="Safe route finder">
-              <div className="simulator-section-heading">
-                <span className="simulator-heading-icon"><Navigation size={16} /></span>
-                <div><h2>Flood-aware routes</h2><p>Compare road time and flood exposure</p></div>
+              <div className="route-head-row">
+                <div className="simulator-section-heading">
+                  <span className="simulator-heading-icon"><Navigation size={16} /></span>
+                  <div><h2>Safe routes</h2><p>Compare flood risk &amp; active reports</p></div>
+                </div>
+                <button className="swap-route-btn" type="button" aria-label="Swap start and destination" title="Swap A and B" onClick={swapRouteEndpoints}>
+                  <ArrowUpDown size={15} />
+                </button>
               </div>
               <div className="route-search-row">
                 <span className="route-stop-dot route-stop-a">A</span>
@@ -2007,25 +2156,102 @@ function App() {
                 <LocationSearch id="route-end-search" value={routeEnd} onSelect={setRouteEnd} placeholder="Search destination" label="Route destination" />
                 <button className={`pick-map-icon-btn ${pickMode === "destination" ? "pick-map-active" : ""}`} type="button" aria-label="Pick destination on map" title="Pick destination on map" onClick={() => { setPickMode(pickMode === "destination" ? null : "destination"); setScanEnabled(false); }}><MapPinned size={16} /></button>
               </div>
+              <div className="travel-mode-tabs" role="group" aria-label="Travel mode">
+                {TRAVEL_MODES.map((mode) => {
+                  const ModeIcon = mode.icon;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      className={`travel-mode-btn ${travelMode === mode.id ? "travel-mode-active" : ""}`}
+                      aria-pressed={travelMode === mode.id}
+                      onClick={() => setTravelMode(mode.id)}
+                    >
+                      <ModeIcon size={14} aria-hidden="true" />
+                      <span>{language === "ta" ? mode.labelTa : mode.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {rainTrend.next3Mm >= 0.2 && (
+                <div className="route-rain-alert" role="status">
+                  <CloudRain size={14} aria-hidden="true" />
+                  <span>Next 3h rain: <strong>{rainTrend.next3Mm.toFixed(1)} mm</strong> ({rainTrend.trend === "rising" ? "rising" : rainTrend.trend === "clearing" ? "easing" : "steady"})</span>
+                </div>
+              )}
               {demoMode && <RainfallControl rainfall={rainfall} onChange={setRainfall} />}
               <div className="route-comparison-card" aria-live="polite">
-                <div className="route-comparison-heading"><strong>Route comparison</strong>{routeStatus === "loading" && <LoaderCircle size={13} className="loading-icon" />}{routeStatus === "offline" && <span className="risk-error">Unavailable</span>}</div>
-                {routeData ? (
+                <div className="route-comparison-heading">
+                  <strong>{routeOptions.length > 1 ? `${routeOptions.length} route options` : "Route overview"}</strong>
+                  {routeStatus === "loading" && <LoaderCircle size={13} className="loading-icon" />}
+                  {routeStatus === "offline" && <span className="risk-error">Unavailable</span>}
+                </div>
+                {routeOptions.length > 0 ? (
                   <>
-                    <div className="route-option route-option-normal">
-                      <div className="route-option-title"><span className="route-line-swatch" /><strong>Normal route</strong><span>{routeData.normal_route.flood_warning || "LOW RISK"}</span></div>
-                      <div className="route-option-stats"><span>{routeData.normal_route.distance_km} km</span><span>{routeData.normal_route.duration_min} min</span><span>{routeData.normal_route.max_water_depth_cm} cm depth</span></div>
+                    <div className="alt-route-list">
+                      {routeOptions.map((option, idx) => {
+                        const isSelected = idx === safeRouteIdx;
+                        const etaMin = estimateModeDuration(option, travelMode);
+                        const repCount = option.active_report_count || 0;
+                        const modeNote = getModeSafetyNote(option.max_water_depth_cm, currentTravelMode, repCount);
+                        return (
+                          <button
+                            key={option.route_id || idx}
+                            type="button"
+                            className={`alt-route-card ${isSelected ? "alt-route-selected" : ""}`}
+                            aria-pressed={isSelected}
+                            onClick={() => setSelectedRouteIdx(idx)}
+                          >
+                            <div className="alt-route-top">
+                              <span className="alt-route-title">
+                                {option.is_recommended && <ShieldCheck size={13} aria-hidden="true" />}
+                                <strong>{option.label || (idx === 0 ? "Safest Route" : `Alternate ${idx + 1}`)}</strong>
+                              </span>
+                              <span className="alt-route-badges">
+                                {repCount > 0 && <em className="route-report-pill">{repCount} report{repCount > 1 ? "s" : ""}</em>}
+                                <em className={`route-risk-pill route-risk-${String(option.risk_level || "LOW").toLowerCase()}`}>{option.risk_level || "LOW"}</em>
+                              </span>
+                            </div>
+                            <div className="alt-route-stats">
+                              <span>{option.distance_km} km</span>
+                              <span>{travelMode === "car" ? "" : "~"}{etaMin} min</span>
+                              <span>{option.max_water_depth_cm} cm</span>
+                            </div>
+                            {(modeNote || (isSelected && option.avoided_risk_summary)) && (
+                              <small className="alt-route-note">{option.avoided_risk_summary || modeNote}</small>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
-                    <div className="route-option route-option-safe">
-                      <div className="route-option-title"><span className="route-line-swatch" /><strong>GeoDrain safe route</strong><ShieldCheck size={13} /></div>
-                      <div className="route-option-stats"><span>{routeData.safe_route.distance_km} km</span><span>{routeData.safe_route.duration_min} min</span><span>{routeData.safe_route.max_water_depth_cm} cm depth</span><span>{routeData.safe_route.water_depth_saved_cm} cm saved</span></div>
-                      {routeData.safe_route.avoided_risk_summary && !routeData.safe_route.avoided_risk_summary.startsWith("No flood depth difference") && <p>{routeData.safe_route.avoided_risk_summary}</p>}
+                    {routeReports.length > 0 && (
+                      <div className="route-hazards-box">
+                        <strong>Reports near selected route</strong>
+                        <div className="route-hazards-list">
+                          {routeReports.slice(0, 4).map((rep) => (
+                            <span key={`${rep.id}-${rep.ticket_code}`} className={`hazard-chip hazard-${String(rep.severity || "MODERATE").toLowerCase()}`}>
+                              <b>{rep.ticket_code}</b> {rep.distance_m}m \u00B7 {rep.issue_type}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <div className="route-action-row">
+                      <a className="route-gmaps-btn" href={gmapsRouteUrl} target="_blank" rel="noopener noreferrer">
+                        <ExternalLink size={14} aria-hidden="true" />
+                        <span>Google Maps</span>
+                      </a>
+                      <button className="route-share-alert-button" type="button" onClick={() => shareAlert(routeEnd, { safe_route: activeRoute })}>
+                        <Share2 size={14} aria-hidden="true" />
+                        <span>Share</span>
+                      </button>
                     </div>
-                    <button className="route-share-alert-button" type="button" onClick={() => shareAlert(routeEnd, routeData)}><Share2 size={13} />Share Alert</button>
                   </>
-                ) : <p className="route-empty-state">{routeStatus === "offline" ? "Routes are currently unavailable." : "Choose a start and destination to compare routes."}</p>}
+                ) : (
+                  <p className="route-empty-state">{routeStatus === "offline" ? "Routes are currently unavailable." : "Choose start and destination to compare routes."}</p>
+                )}
               </div>
-              {routeData && <RouteProfileChart normalRoute={routeData.normal_route} safeRoute={routeData.safe_route} />}
+              {routeData && activeRoute && <RouteProfileChart normalRoute={routeData.normal_route} safeRoute={activeRoute} />}
             </section>
           ) : activeTool === "report" ? (
             <section className="report-panel" id="report-panel" aria-label="Citizen drain report and worker tracker">
@@ -2249,8 +2475,45 @@ function App() {
             )}
             {activeTool === "route" && routeData && (
               <>
-                <Polyline positions={routeData.normal_route.coordinates} pathOptions={{ color: "#d9584f", weight: 4, opacity: 0.82, dashArray: "9 8" }} />
-                <Polyline positions={routeData.safe_route.coordinates} pathOptions={{ color: "#197c8e", weight: 5, opacity: 0.93 }} />
+                {routeOptions.map((option, idx) => idx === safeRouteIdx ? null : (
+                  <Polyline
+                    key={option.route_id || `alt-${idx}`}
+                    positions={option.coordinates}
+                    eventHandlers={{ click: () => setSelectedRouteIdx(idx) }}
+                    pathOptions={{
+                      color: (option.active_report_count || 0) > 0 || option.risk_level === "HIGH" ? "#ef4444" : "#94a3b8",
+                      weight: 4,
+                      opacity: 0.72,
+                      dashArray: "8 8",
+                    }}
+                  />
+                ))}
+                {activeRoute?.coordinates && (
+                  <Polyline
+                    key={activeRoute.route_id || "selected-route"}
+                    positions={activeRoute.coordinates}
+                    pathOptions={{
+                      color: activeRoute.risk_level === "HIGH" ? "#dc2626" : activeRoute.risk_level === "MEDIUM" ? "#f59e0b" : "#0ea5e9",
+                      weight: 6,
+                      opacity: 0.95,
+                    }}
+                  />
+                )}
+                {routeReports.map((rep) => (
+                  <Circle
+                    key={`hazard-ring-${rep.id || rep.ticket_code}`}
+                    center={[rep.lat, rep.lng]}
+                    radius={180}
+                    interactive={false}
+                    pathOptions={{
+                      color: rep.severity === "CRITICAL" ? "#ef4444" : "#f59e0b",
+                      fillColor: rep.severity === "CRITICAL" ? "#ef4444" : "#f59e0b",
+                      fillOpacity: 0.16,
+                      weight: 2,
+                      dashArray: "4 5",
+                    }}
+                  />
+                ))}
                 <Marker position={[routeStart.lat, routeStart.lng]} icon={startIcon}><Popup>Route start: {routeStart.name}</Popup></Marker>
                 <Marker position={[routeEnd.lat, routeEnd.lng]} icon={endIcon}><Popup>Destination: {routeEnd.name}</Popup></Marker>
               </>
@@ -2287,7 +2550,7 @@ function App() {
           {activeTool === "flood" || activeTool === "planner" || activeTool === "food" || activeTool === "more" ? (
             <div className="risk-legend" aria-label="Flood risk legend"><strong>Flood risk</strong><span><i className="legend-high" />High</span><span><i className="legend-medium" />Medium</span><span><i className="legend-low" />Low</span></div>
           ) : activeTool === "route" ? (
-            <div className="route-map-legend"><span><i className="normal-route-key" />Normal route</span><span><i className="safe-route-key" />GeoDrain safe route</span></div>
+            <div className="route-map-legend"><span><i className="safe-route-key" />Selected</span><span><i className="alt-route-key" />Alternate</span><span><i className="report-active-key" />Report</span></div>
           ) : (
             <div className="report-map-legend"><span><i className="report-active-key" />Active report</span><span><i className="report-cleared-key" />Cleared</span></div>
           )}

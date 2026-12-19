@@ -130,7 +130,11 @@ def safe_route(
     end_lng: float = Query(..., ge=76, le=81.5),
     rainfall_mm: float = Query(default=50, ge=0, le=200),
 ) -> dict[str, object]:
-    return find_safe_routes(start_lat, start_lng, end_lat, end_lng, rainfall_mm)
+    try:
+        active_reports = [report for report in list_reports() if report["status"] != "CLEARED"]
+    except Exception:
+        active_reports = []
+    return find_safe_routes(start_lat, start_lng, end_lat, end_lng, rainfall_mm, active_reports)
 
 
 @app.post("/api/planner/simulate")

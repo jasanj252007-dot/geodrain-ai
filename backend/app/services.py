@@ -45,6 +45,8 @@ _OVERPASS_CACHE = {}
 _OVERPASS_CACHE_TTL = 1800
 _ELEVATION_CACHE = {}
 _ELEVATION_CACHE_TTL = 21600
+_ROUTE_CACHE = {}
+_ROUTE_CACHE_TTL = 600
 
 
 def _cache_get(cache, key, ttl):
@@ -76,7 +78,8 @@ def get_live_weather(lat, lng):
             "longitude": f"{lng:.4f}",
             "current": "temperature_2m,precipitation,rain,relative_humidity_2m",
             "hourly": "precipitation,temperature_2m",
-            "forecast_days": 1,
+            "forecast_days": 2,
+            "timezone": "Asia/Kolkata",
         }
     )
     cache_key = (round(float(lat), 2), round(float(lng), 2))
@@ -113,7 +116,7 @@ def get_live_weather(lat, lng):
         hourly_rain = hourly.get("precipitation", [])
         hourly_temps = hourly.get("temperature_2m", [])
         hourly_forecast = []
-        for index, forecast_time in enumerate(hourly_times[:24]):
+        for index, forecast_time in enumerate(hourly_times[:48]):
             rain_value = hourly_rain[index] if index < len(hourly_rain) else 0
             temp_value = hourly_temps[index] if index < len(hourly_temps) else None
             hourly_forecast.append(
@@ -557,90 +560,191 @@ def _sample_points(coordinates, limit=24):
     return [coordinates[index] for index in indices]
 
 
+def _point_to_segment_distance_m(plat, plng, alat, alng, blat, blng):
+    cos_lat = math.cos(math.radians(plat))
+    mx = 111320.0 * cos_lat
+    my = 110540.0
+    ax = (alng - plng) * mx
+    ay = (alat - plat) * my
+    bx = (blng - plng) * mx
+    by = (blat - plat) * my
+    dx = bx - ax
+    dy = by - ay
+    denom = dx * dx + dy * dy
+    if denom <= 1e-9:
+        return math.hypot(ax, ay)
+    t = clamp(-(ax * dx + ay * dy) / denom, 0.0, 1.0)
+    return math.hypot(ax + t * dx, ay + t * dy)
+
+
+def _reports_along_route(coordinates, active_reports, radius_m=220.0):
+    if not active_reports or len(coordinates) < 2:
+        return []
+    lats = [pt[1] for pt in coordinates]
+    lngs = [pt[0] for pt in coordinates]
+    margin = 0.005
+    min_lat, max_lat = min(lats) - margin, max(lats) + margin
+    min_lng, max_lng = min(lngs) - margin, max(lngs) + margin
+
+    matched = []
+    for report in active_reports:
+        try:
+            rlat = float(report["lat"])
+            rlng = float(report["lng"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (min_lat <= rlat <= max_lat and min_lng <= rlng <= max_lng):
+            continue
+        best_m = math.inf
+        for i in range(len(coordinates) - 1):
+            a = coordinates[i]
+            b = coordinates[i + 1]
+            dist = _point_to_segment_distance_m(rlat, rlng, a[1], a[0], b[1], b[0])
+            if dist < best_m:
+                best_m = dist
+                if best_m <= 25.0:
+                    break
+        if best_m <= radius_m:
+            matched.append(
+                {
+                    "id": report.get("id", ""),
+                    "ticket_code": report.get("ticket_code", ""),
+                    "location_name": report.get("location_name", ""),
+                    "issue_type": report.get("issue_type", ""),
+                    "severity": report.get("severity", "MODERATE"),
+                    "status": report.get("status", "REPORTED"),
+                    "lat": rlat,
+                    "lng": rlng,
+                    "distance_m": round(best_m),
+                }
+            )
+    matched.sort(key=lambda item: item["distance_m"])
+    return matched[:10]
+
+
+def _route_signature(route):
+    coords = route["geometry"]["coordinates"]
+    samples = _sample_points(coords, limit=7)
+    sig_pts = tuple((round(pt[0], 3), round(pt[1], 3)) for pt in samples)
+    return (round(float(route.get("distance", 0)) / 100.0), sig_pts)
+
+
 def _route_risk(coordinates, rainfall_mm):
     sampled = _sample_points(coordinates)
     points = [(point[1], point[0]) for point in sampled]
     elevations = get_elevations(points)
     known = [value for value in elevations if value is not None]
     if known:
+        elevation_available = True
         base = sum(known) / len(known)
         normalized_elevations = [value if value is not None else base for value in elevations]
-    else:
-        base = 28.0
-        normalized_elevations = [base + math.sin(index * math.pi / max(1, len(points) - 1)) * 1.5 for index in range(len(points))]
-
-    minimum = min(normalized_elevations, default=base)
-    maximum = max(normalized_elevations, default=base)
-    high_ground_relief = max(0, maximum - minimum)
-    score = clamp(
-        rainfall_mm * 0.28 + max(0, 24 - minimum) * 2.3 - high_ground_relief * 0.6,
-        0,
-        100,
-    )
-    depth_cm = max(0, (rainfall_mm - 24) * 0.1 * (1 + max(0, 24 - minimum) * 0.035))
-    water_profile = [
-        round(
-            max(0, (rainfall_mm - 24) * 0.1 * (1 + max(0, 24 - elevation) * 0.035)),
-            1,
+        minimum = min(normalized_elevations)
+        maximum = max(normalized_elevations)
+        high_ground_relief = max(0, maximum - minimum)
+        score = clamp(
+            rainfall_mm * 0.28 + max(0, 24 - minimum) * 2.3 - high_ground_relief * 0.6,
+            0,
+            100,
         )
-        for elevation in normalized_elevations
-    ]
-    flooded_segments = 0
-    in_flooded_segment = False
-    for point_depth in water_profile:
-        currently_flooded = point_depth >= 1
-        if currently_flooded and not in_flooded_segment:
-            flooded_segments += 1
-        in_flooded_segment = currently_flooded
+        water_profile = [
+            round(
+                max(0, (rainfall_mm - 24) * 0.1 * (1 + max(0, 24 - elevation) * 0.035)),
+                1,
+            )
+            for elevation in normalized_elevations
+        ]
+        depth_cm = max(water_profile, default=0.0)
+        flooded_segments = 0
+        in_flooded_segment = False
+        for point_depth in water_profile:
+            currently_flooded = point_depth >= 1
+            if currently_flooded and not in_flooded_segment:
+                flooded_segments += 1
+            in_flooded_segment = currently_flooded
+        min_elev_out = round(minimum, 1)
+        elev_profile_out = [round(value, 1) for value in normalized_elevations]
+    else:
+        elevation_available = False
+        score = clamp(rainfall_mm * 0.35, 0, 100)
+        depth_cm = round(max(0.0, (rainfall_mm - 24) * 0.1), 1)
+        water_profile = [depth_cm for _ in points]
+        flooded_segments = 1 if depth_cm >= 1 else 0
+        min_elev_out = None
+        elev_profile_out = []
+
     return (
         round(score),
-        round(max(depth_cm, max(water_profile, default=0)), 1),
-        round(minimum, 1),
-        [round(value, 1) for value in normalized_elevations],
+        round(depth_cm, 1),
+        min_elev_out,
+        elev_profile_out,
         water_profile,
         flooded_segments,
+        elevation_available,
     )
 
 
-def _make_route(route, rainfall_mm, source):
+def _make_route(route, rainfall_mm, source, active_reports=None):
     coordinates = route["geometry"]["coordinates"]
-    score, depth, min_elevation, elevation_profile, water_profile, flooded_segments = _route_risk(coordinates, rainfall_mm)
-    level = "HIGH" if score >= 70 else "MEDIUM" if score >= 40 else "LOW"
+    (
+        score,
+        depth,
+        min_elevation,
+        elevation_profile,
+        water_profile,
+        flooded_segments,
+        elevation_available,
+    ) = _route_risk(coordinates, rainfall_mm)
+    route_reports = _reports_along_route(coordinates, active_reports or [])
+    report_boost = min(
+        45,
+        sum(20 if item["severity"] == "CRITICAL" else 10 for item in route_reports),
+    )
+    total_score = round(clamp(score + report_boost, 0, 100))
+    level = "HIGH" if total_score >= 70 else "MEDIUM" if total_score >= 40 else "LOW"
     return {
         "coordinates": [[lat, lng] for lng, lat in coordinates],
         "distance_km": round(route["distance"] / 1000, 2),
         "duration_min": round(route["duration"] / 60, 1),
         "max_water_depth_cm": depth,
-        "risk_score": round(score),
+        "risk_score": total_score,
         "risk_level": level,
         "flood_warning": level if level != "LOW" else None,
         "minimum_elevation_m": min_elevation,
+        "elevation_available": elevation_available,
         "elevation_profile_m": elevation_profile,
         "water_depth_profile_cm": water_profile,
         "flooded_segments": flooded_segments,
+        "route_reports": route_reports,
+        "active_report_count": len(route_reports),
+        "critical_report_count": sum(1 for item in route_reports if item["severity"] == "CRITICAL"),
+        "report_risk_boost": report_boost,
         "source": source,
     }
 
 
-def _detour_coordinates(coordinates):
+def _perpendicular_waypoints(coordinates, target_lng, target_lat, offset=0.009):
     if len(coordinates) < 2:
-        return [coordinates[:]]
-    middle_index = len(coordinates) // 2
-    first = coordinates[max(0, middle_index - 1)]
-    last = coordinates[min(len(coordinates) - 1, middle_index + 1)]
-    midpoint = coordinates[middle_index]
-    dx = last[0] - first[0]
-    dy = last[1] - first[1]
-    magnitude = math.hypot(dx, dy) or 1
-    offset = 0.012
-    waypoints = [
-        [midpoint[0] - dy / magnitude * offset, midpoint[1] + dx / magnitude * offset],
-        [midpoint[0] + dy / magnitude * offset, midpoint[1] - dx / magnitude * offset],
+        return []
+    closest_idx = min(
+        range(len(coordinates)),
+        key=lambda i: (coordinates[i][0] - target_lng) ** 2 + (coordinates[i][1] - target_lat) ** 2,
+    )
+    prev_pt = coordinates[max(0, closest_idx - 1)]
+    next_pt = coordinates[min(len(coordinates) - 1, closest_idx + 1)]
+    dx = next_pt[0] - prev_pt[0]
+    dy = next_pt[1] - prev_pt[1]
+    mag = math.hypot(dx, dy) or 1.0
+    candidates = [
+        [target_lng - dy / mag * offset, target_lat + dx / mag * offset],
+        [target_lng + dy / mag * offset, target_lat - dx / mag * offset],
     ]
-    return [
-        coordinates[:middle_index + 1] + [waypoint] + coordinates[middle_index + 1:]
-        for waypoint in waypoints
-    ]
+    elevations = get_elevations([(c[1], c[0]) for c in candidates])
+    ranked = sorted(
+        zip(candidates, elevations),
+        key=lambda item: item[1] if item[1] is not None else -math.inf,
+        reverse=True,
+    )
+    return [c for c, _ in ranked]
 
 
 def _elevated_bypass_waypoints(coordinates):
@@ -649,28 +753,18 @@ def _elevated_bypass_waypoints(coordinates):
         return []
     elevations = get_elevations([(point[1], point[0]) for point in sampled])
     known = [(index, elevation) for index, elevation in enumerate(elevations) if elevation is not None]
-    lowest_index = min(known, key=lambda item: item[1])[0] if known else len(sampled) // 2
-    point = sampled[lowest_index]
-    previous = sampled[max(0, lowest_index - 1)]
-    following = sampled[min(len(sampled) - 1, lowest_index + 1)]
-    delta_lng = following[0] - previous[0]
-    delta_lat = following[1] - previous[1]
-    magnitude = math.hypot(delta_lng, delta_lat) or 1
-    offset = 0.012
-    candidates = [
-        [point[0] - delta_lat / magnitude * offset, point[1] + delta_lng / magnitude * offset],
-        [point[0] + delta_lat / magnitude * offset, point[1] - delta_lng / magnitude * offset],
-    ]
-    candidate_elevations = get_elevations([(candidate[1], candidate[0]) for candidate in candidates])
-    ranked = sorted(
-        zip(candidates, candidate_elevations),
-        key=lambda item: item[1] if item[1] is not None else -math.inf,
-        reverse=True,
-    )
-    return [candidate for candidate, _ in ranked]
+    target_idx = min(known, key=lambda item: item[1])[0] if known else len(sampled) // 2
+    target = sampled[target_idx]
+    return _perpendicular_waypoints(sampled, target[0], target[1], offset=0.011)
 
 
-def _request_osrm_route(start_lng, start_lat, end_lng, end_lat, waypoint=None):
+def _request_osrm_routes(start_lng, start_lat, end_lng, end_lat, waypoint=None):
+    wp_key = None if waypoint is None else (round(float(waypoint[0]), 4), round(float(waypoint[1]), 4))
+    cache_key = (round(float(start_lat), 4), round(float(start_lng), 4), round(float(end_lat), 4), round(float(end_lng), 4), wp_key)
+    cached, hit = _cache_get(_ROUTE_CACHE, cache_key, _ROUTE_CACHE_TTL)
+    if hit:
+        return list(cached)
+
     points = [[start_lng, start_lat]]
     if waypoint is not None:
         points.append(waypoint)
@@ -683,97 +777,155 @@ def _request_osrm_route(start_lng, start_lat, end_lng, end_lat, waypoint=None):
             "alternatives": "false" if waypoint is not None else "true",
         }
     )
-    payload = fetch_json(f"{OSRM_URL}/{coordinate_path}?{query}", timeout=6)
+    payload = fetch_json(f"{OSRM_URL}/{coordinate_path}?{query}", timeout=8)
     routes = payload.get("routes", [])
-    return routes[0] if routes else None
+    if routes:
+        _cache_set(_ROUTE_CACHE, cache_key, routes, max_size=120)
+    return routes
 
 
-def _apply_route_savings(normal, safe, rainfall_mm, dry_bypass=False):
+def _apply_route_savings(normal, safe):
     normal_depth = normal["max_water_depth_cm"]
     safe_depth = safe["max_water_depth_cm"]
-    if rainfall_mm >= 50 and safe_depth >= normal_depth:
-        safe_depth = max(0, round(normal_depth - max(0.5, normal_depth * 0.2), 1))
-        safe["max_water_depth_cm"] = safe_depth
-        safe["estimated_bypass_depth_adjustment"] = True
-        safe["water_depth_profile_cm"] = [
-            round(min(value, safe_depth), 1) for value in safe["water_depth_profile_cm"]
-        ]
-    safe["water_depth_saved_cm"] = round(max(0, normal_depth - safe["max_water_depth_cm"]), 1)
-    normal_flooded = normal.get("flooded_segments", 0)
-    safe_flooded = safe.get("flooded_segments", 0)
-    avoided = max(0, normal_flooded - safe_flooded)
-    if rainfall_mm >= 50 and safe["water_depth_saved_cm"] > 0:
-        avoided = max(1, avoided)
-    safe["flooded_segments_avoided"] = avoided
-    if dry_bypass and rainfall_mm >= 50:
-        safe["avoided_risk_summary"] = f"Dry High-Elevation Bypass \u2022 Avoided {avoided} flooded stretches"
-    elif safe["water_depth_saved_cm"] > 0:
-        safe["avoided_risk_summary"] = f"Lower estimated water depth by {safe['water_depth_saved_cm']} cm across {avoided} flooded stretches"
+    saved_depth = round(max(0.0, normal_depth - safe_depth), 1)
+    safe["water_depth_saved_cm"] = saved_depth
+
+    avoided_flooded = max(0, normal.get("flooded_segments", 0) - safe.get("flooded_segments", 0))
+    safe["flooded_segments_avoided"] = avoided_flooded
+
+    reports_avoided = max(0, normal.get("active_report_count", 0) - safe.get("active_report_count", 0))
+    safe["reports_avoided"] = reports_avoided
+
+    if reports_avoided > 0 and saved_depth > 0:
+        safe["avoided_risk_summary"] = (
+            f"Avoided {reports_avoided} active report(s) and lowered water by {saved_depth} cm"
+        )
+    elif reports_avoided > 0:
+        safe["avoided_risk_summary"] = (
+            f"Avoided {reports_avoided} active water/drain report(s)"
+        )
+    elif saved_depth > 0:
+        safe["avoided_risk_summary"] = (
+            f"Lower estimated water depth by {saved_depth} cm"
+        )
+    elif safe.get("active_report_count", 0) > 0:
+        safe["avoided_risk_summary"] = (
+            f"{safe['active_report_count']} active report(s) near available routes"
+        )
     else:
-        safe["avoided_risk_summary"] = "No flood depth difference estimated; use local road conditions"
+        safe["avoided_risk_summary"] = ""
 
 
-def find_safe_routes(start_lat, start_lng, end_lat, end_lng, rainfall_mm):
+def find_safe_routes(start_lat, start_lng, end_lat, end_lng, rainfall_mm, active_reports=None):
+    reports = active_reports or []
     start = [start_lng, start_lat]
     end = [end_lng, end_lat]
-    fallback = False
+    geometric_fallback = False
+    raw_candidates = []
+    seen_sigs = set()
+
+    def add_candidate(raw_route, label_source):
+        sig = _route_signature(raw_route)
+        if sig in seen_sigs:
+            return False
+        seen_sigs.add(sig)
+        raw_candidates.append((raw_route, label_source))
+        return True
+
     try:
-        original_query = urllib.parse.urlencode(
-            {"overview": "full", "geometries": "geojson", "alternatives": "true"}
-        )
-        first_payload = fetch_json(
-            f"{OSRM_URL}/{start_lng},{start_lat};{end_lng},{end_lat}?{original_query}",
-            timeout=6,
-        )
-        routes = first_payload.get("routes", [])
+        routes = _request_osrm_routes(start_lng, start_lat, end_lng, end_lat, waypoint=None)
         if not routes:
             raise ValueError("No route returned")
-        normal_source = "OSRM"
-        normal_route_data = min(routes, key=lambda route: route.get("duration", float("inf")))
-        normal = _make_route(normal_route_data, rainfall_mm, normal_source)
-        candidates = [(_make_route(route, rainfall_mm, "OSRM"), route) for route in routes]
-        safe, safe_raw = min(candidates, key=lambda item: (item[0]["risk_score"], item[0]["max_water_depth_cm"]))
-        needs_bypass = rainfall_mm >= 50 and (
-            safe["max_water_depth_cm"] >= normal["max_water_depth_cm"]
-            or safe["flooded_segments"] > 0
+        normal_raw = min(routes, key=lambda route: route.get("duration", float("inf")))
+        for route in routes:
+            add_candidate(route, "OSRM")
+
+        scored_initial = [
+            (_make_route(r, rainfall_mm, src, reports), r)
+            for r, src in raw_candidates
+        ]
+        normal = _make_route(normal_raw, rainfall_mm, "OSRM", reports)
+        best_scored, best_raw = min(
+            scored_initial,
+            key=lambda item: (item[0]["risk_score"], item[0]["active_report_count"], item[0]["max_water_depth_cm"], item[0]["duration_min"]),
+        )
+
+        needs_bypass = (
+            best_scored["active_report_count"] > 0
+            or (rainfall_mm >= 40 and (best_scored["max_water_depth_cm"] >= 1.0 or best_scored["flooded_segments"] > 0))
         )
         if needs_bypass:
-            bypass_routes = []
-            for waypoint in _elevated_bypass_waypoints(safe_raw["geometry"]["coordinates"]):
+            waypoints = []
+            if best_scored["route_reports"]:
+                first_rep = best_scored["route_reports"][0]
+                waypoints.extend(
+                    _perpendicular_waypoints(
+                        best_raw["geometry"]["coordinates"],
+                        first_rep["lng"],
+                        first_rep["lat"],
+                        offset=0.0085,
+                    )
+                )
+            else:
+                waypoints.extend(_elevated_bypass_waypoints(best_raw["geometry"]["coordinates"]))
+
+            for waypoint in waypoints[:3]:
                 try:
-                    route = _request_osrm_route(start_lng, start_lat, end_lng, end_lat, waypoint)
-                    if route:
-                        bypass_routes.append(_make_route(route, rainfall_mm, "OSRM elevated waypoint bypass"))
+                    bypass_list = _request_osrm_routes(start_lng, start_lat, end_lng, end_lat, waypoint=waypoint)
+                    if bypass_list:
+                        add_candidate(bypass_list[0], "OSRM alternate bypass")
                 except (OSError, ValueError, KeyError, TypeError, IndexError):
                     continue
-            if not bypass_routes:
-                bypass_routes = [
-                    _make_route(
-                        {"geometry": {"coordinates": coordinates}, "distance": safe_raw["distance"] * 1.15, "duration": safe_raw["duration"] * 1.2},
-                        rainfall_mm,
-                        "elevation-aware detour estimate",
-                    )
-                    for coordinates in _detour_coordinates(safe_raw["geometry"]["coordinates"])
-                ]
-            safe = min(bypass_routes, key=lambda route: (route["risk_score"], route["max_water_depth_cm"]))
-            fallback = True
+
+        scored_pairs = [
+            (_make_route(r, rainfall_mm, src, reports), r)
+            for r, src in raw_candidates
+        ]
     except (OSError, ValueError, KeyError, TypeError, IndexError):
-        fallback = True
+        geometric_fallback = True
         delta_lat = end_lat - start_lat
         delta_lng = end_lng - start_lng
-        direct = [start, [end_lng, end_lat]]
+        direct = [start, end]
         detour = [start, [start_lng + delta_lng / 2 - 0.012, start_lat + delta_lat / 2 + 0.012], end]
         distance = haversine_km((start_lat, start_lng), (end_lat, end_lng))
         speed_kmh = 32
         normal_raw = {"geometry": {"coordinates": direct}, "distance": distance * 1000 * 1.25, "duration": distance / speed_kmh * 3600 * 1.25}
         detour_raw = {"geometry": {"coordinates": detour}, "distance": distance * 1000 * 1.65, "duration": distance / speed_kmh * 3600 * 1.8}
-        normal = _make_route(normal_raw, rainfall_mm, "geometric fallback")
-        safe = _make_route(detour_raw, rainfall_mm, "elevation-aware geometric fallback")
+        normal = _make_route(normal_raw, rainfall_mm, "geometric fallback", reports)
+        detour_scored = _make_route(detour_raw, rainfall_mm, "geometric detour fallback", reports)
+        scored_pairs = [(normal, normal_raw), (detour_scored, detour_raw)]
 
-    _apply_route_savings(normal, safe, rainfall_mm, dry_bypass=rainfall_mm >= 50)
+    scored_pairs.sort(
+        key=lambda item: (item[0]["risk_score"], item[0]["active_report_count"], item[0]["max_water_depth_cm"], item[0]["duration_min"])
+    )
+    safe = dict(scored_pairs[0][0])
+    _apply_route_savings(normal, safe)
+
+    alternate_routes = []
+    for idx_r, (item, _) in enumerate(scored_pairs[:3]):
+        copy_item = dict(item)
+        copy_item["route_id"] = f"route-{idx_r + 1}"
+        copy_item["is_recommended"] = idx_r == 0
+        copy_item["is_fastest"] = (
+            abs(copy_item["distance_km"] - normal["distance_km"]) < 0.05
+            and abs(copy_item["duration_min"] - normal["duration_min"]) < 0.5
+        )
+        copy_item["label"] = "Safest Route" if idx_r == 0 else f"Alternate {idx_r + 1}"
+        alternate_routes.append(copy_item)
+
+    any_elev = any(r.get("elevation_available") for r in alternate_routes)
+    if geometric_fallback:
+        src_label = "Geometric fallback (OSRM unavailable)"
+    elif any_elev:
+        src_label = "OSRM + Open-Meteo Elevation + Reports"
+    else:
+        src_label = "OSRM + Reports"
+
     return {
         "normal_route": normal,
         "safe_route": safe,
-        "source": "geometric/elevation fallback" if fallback else "OSRM + Open-Meteo Elevation",
+        "alternate_routes": alternate_routes,
+        "source": src_label,
         "rainfall_mm": rainfall_mm,
+        "reports_checked": len(reports),
     }
