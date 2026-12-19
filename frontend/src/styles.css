@@ -4714,3 +4714,111 @@ button {
     right: 8px !important;
   }
 }
+
+
+/* === STEP 1.5: FINAL MOBILE CLEANUP === */
+.sidebar .location-search,
+.theme-light .sidebar .location-search,
+.theme-dark .sidebar .location-search {
+  background: #0f172a !important;
+  border: 1px solid #475569 !important;
+  border-radius: 10px !important;
+  min-height: 44px !important;
+  height: 44px !important;
+}
+.sidebar .location-search input {
+  background: transparent !important;
+  font-size: 14px !important;
+}
+.route-search-row .pick-map-icon-btn {
+  flex: 0 0 44px !important;
+  width: 44px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  display: grid !important;
+  place-items: center !important;
+  padding: 0 !important;
+  border-radius: 10px !important;
+  border: 1px solid #475569 !important;
+  background: #0f172a !important;
+  color: #38bdf8 !important;
+  cursor: pointer;
+}
+.route-search-row .pick-map-icon-btn.pick-map-active {
+  background: #2563eb !important;
+  border-color: #38bdf8 !important;
+  color: #ffffff !important;
+}
+.report-upload-actions .upload-photo-button {
+  flex: 1 1 100% !important;
+  min-height: 48px !important;
+  border: 1.5px dashed #475569 !important;
+  border-radius: 10px !important;
+  background: #0f172a !important;
+  color: #e2e8f0 !important;
+  font-size: 13px !important;
+}
+.gd-more-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  color: #cbd5e1;
+  font-size: 13px;
+}
+.gd-more-stats span { flex: 1; font-weight: 600; color: #f8fafc; }
+.gd-more-stats strong { color: #38bdf8; }
+.gd-more-stats svg { color: #38bdf8; }
+
+.backend-status-dot {
+  min-height: 26px !important;
+  height: 26px !important;
+  padding: 0 10px !important;
+  border-radius: 999px !important;
+}
+
+.saved-place-chip {
+  padding: 2px 4px 2px 2px !important;
+  gap: 4px !important;
+}
+.saved-place-chip > .saved-place-set {
+  flex: 0 0 28px !important;
+  width: 28px !important;
+  height: 28px !important;
+  min-height: 28px !important;
+}
+
+@media (max-width: 768px) {
+  .app-shell {
+    height: 100dvh !important;
+    min-height: 0 !important;
+    max-height: 100dvh !important;
+  }
+  .civic-score-badge,
+  .theme-light .civic-score-badge,
+  .theme-dark .civic-score-badge {
+    display: none !important;
+  }
+  .sidebar.mobile-drawer-collapsed {
+    min-height: 0 !important;
+    height: auto !important;
+    max-height: 66px !important;
+  }
+  .sidebar.mobile-drawer-open {
+    max-height: calc(100dvh - 246px - env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .leaflet-bottom.leaflet-right {
+    bottom: calc(134px + env(safe-area-inset-bottom, 0px)) !important;
+    right: 6px !important;
+  }
+  .map-panel .risk-legend,
+  .map-panel .route-map-legend,
+  .map-panel .report-map-legend {
+    bottom: calc(160px + env(safe-area-inset-bottom, 0px)) !important;
+    right: 8px !important;
+  }
+}

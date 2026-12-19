@@ -158,8 +158,8 @@ const UI_TEXT = {
     route: "Safe Route",
     report: "Report Water",
     fix: "Fix Area",
-    dry: "Road Status: Clear / Dry",
-    risk: "Road Status: Risk",
+    dry: "Road Clear",
+    risk: "Flood Risk",
     search: "Search any TN village, town or road...",
     gps: "My GPS",
     quickTour: "Quick Tour",
@@ -188,8 +188,8 @@ const UI_TEXT = {
     route: "பாதுகாப்பான வழி",
     report: "நீர் புகார்",
     fix: "பகுதி பழுது",
-    dry: "சாலை நிலை: தெளிவாக / உலர்ந்தது",
-    risk: "சாலை நிலை: மழை அபாயம்",
+    dry: "\u0B9A\u0BBE\u0BB2\u0BC8 \u0BA4\u0BC6\u0BB3\u0BBF\u0BB5\u0BC1",
+    risk: "\u0BB5\u0BC6\u0BB3\u0BCD\u0BB3 \u0B85\u0BAA\u0BBE\u0BAF\u0BAE\u0BCD",
     search: "தமிழ்நாட்டின் கிராமம், நகரம் அல்லது தெருவைத் தேடுங்கள்...",
     gps: "என் GPS",
     quickTour: "விரைவு வழிகாட்டி",
@@ -1929,7 +1929,7 @@ function App() {
         <aside className={`sidebar ${panelOpen ? "desktop-panel-open" : "desktop-panel-closed"} ${mobileDrawerOpen ? "mobile-drawer-open" : "mobile-drawer-collapsed"}`} aria-label="Active tool panel">
           <div className="mobile-drawer-head">
             <span><strong>{selectedLocation.name}</strong><small>{prediction ? `${summary?.high_risk_count || 0} high-risk zones · ${rainfall} mm` : "City resilience controls"}</small></span>
-            <button type="button" aria-label={mobileDrawerOpen ? "Collapse control drawer" : "Expand control drawer"} onClick={() => setMobileDrawerOpen((open) => !open)}>{mobileDrawerOpen ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</button>
+            <button type="button" aria-label={mobileDrawerOpen ? "Collapse control drawer" : "Expand control drawer"} onClick={() => { if (mobileDrawerOpen) { setMobileDrawerOpen(false); setActiveTool("flood"); } else { setMobileDrawerOpen(true); } }}>{mobileDrawerOpen ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</button>
           </div>
           <div className="active-panel-header">
             <span><small>{selectedLocation.district || "Tamil Nadu"} · Tamil Nadu</small><strong>{activeTool === "flood" ? uiText.toolFlood : activeTool === "route" ? uiText.toolRoute : activeTool === "food" ? uiText.toolFood : activeTool === "report" ? uiText.toolReport : activeTool === "more" ? uiText.toolMore : uiText.toolPlanner}</strong></span>
@@ -1997,22 +1997,17 @@ function App() {
                 <span className="simulator-heading-icon"><Navigation size={16} /></span>
                 <div><h2>Flood-aware routes</h2><p>Compare road time and flood exposure</p></div>
               </div>
-              <div className="route-search-row"><span className="route-stop-dot route-stop-a">A</span><LocationSearch id="route-start-search" value={routeStart} onSelect={setRouteStart} placeholder="Search start location" label="Route start location" /></div>
-              <button className={`pick-map-button ${pickMode === "start" ? "pick-map-active" : ""}`} type="button" onClick={() => { setPickMode(pickMode === "start" ? null : "start"); setScanEnabled(false); }}><MapPinned size={14} />{pickMode === "start" ? "Click map to set start" : "Pick Start on Map"}</button>
-              <div className="route-search-row"><span className="route-stop-dot route-stop-b">B</span><LocationSearch id="route-end-search" value={routeEnd} onSelect={setRouteEnd} placeholder="Search destination" label="Route destination" /></div>
-              <button className={`pick-map-button ${pickMode === "destination" ? "pick-map-active" : ""}`} type="button" onClick={() => { setPickMode(pickMode === "destination" ? null : "destination"); setScanEnabled(false); }}><MapPinned size={14} />{pickMode === "destination" ? "Click map to set destination" : "Pick Destination on Map"}</button>
-              <div className="simulator-divider" />
-              {demoMode ? (
-                <RainfallControl rainfall={rainfall} onChange={setRainfall} />
-              ) : (
-                <div className="live-rain-lock" role="status">
-                  <div>
-                    <strong>Live Rainfall Mode</strong>
-                    <small>{weatherStatus === "live" ? "Using real Open-Meteo rainfall" : weatherStatus === "offline" ? "Weather offline (0 mm baseline)" : "Checking live weather..."}</small>
-                  </div>
-                  <span className="live-rain-value">{weatherStatus === "live" ? `${liveRainfallMm} mm` : "--"}</span>
-                </div>
-              )}
+              <div className="route-search-row">
+                <span className="route-stop-dot route-stop-a">A</span>
+                <LocationSearch id="route-start-search" value={routeStart} onSelect={setRouteStart} placeholder="Search start location" label="Route start location" />
+                <button className={`pick-map-icon-btn ${pickMode === "start" ? "pick-map-active" : ""}`} type="button" aria-label="Pick start on map" title="Pick start on map" onClick={() => { setPickMode(pickMode === "start" ? null : "start"); setScanEnabled(false); }}><MapPinned size={16} /></button>
+              </div>
+              <div className="route-search-row">
+                <span className="route-stop-dot route-stop-b">B</span>
+                <LocationSearch id="route-end-search" value={routeEnd} onSelect={setRouteEnd} placeholder="Search destination" label="Route destination" />
+                <button className={`pick-map-icon-btn ${pickMode === "destination" ? "pick-map-active" : ""}`} type="button" aria-label="Pick destination on map" title="Pick destination on map" onClick={() => { setPickMode(pickMode === "destination" ? null : "destination"); setScanEnabled(false); }}><MapPinned size={16} /></button>
+              </div>
+              {demoMode && <RainfallControl rainfall={rainfall} onChange={setRainfall} />}
               <div className="route-comparison-card" aria-live="polite">
                 <div className="route-comparison-heading"><strong>Route comparison</strong>{routeStatus === "loading" && <LoaderCircle size={13} className="loading-icon" />}{routeStatus === "offline" && <span className="risk-error">Unavailable</span>}</div>
                 {routeData ? (
@@ -2024,9 +2019,8 @@ function App() {
                     <div className="route-option route-option-safe">
                       <div className="route-option-title"><span className="route-line-swatch" /><strong>GeoDrain safe route</strong><ShieldCheck size={13} /></div>
                       <div className="route-option-stats"><span>{routeData.safe_route.distance_km} km</span><span>{routeData.safe_route.duration_min} min</span><span>{routeData.safe_route.max_water_depth_cm} cm depth</span><span>{routeData.safe_route.water_depth_saved_cm} cm saved</span></div>
-                      <p>{routeData.safe_route.avoided_risk_summary}</p>
+                      {routeData.safe_route.avoided_risk_summary && !routeData.safe_route.avoided_risk_summary.startsWith("No flood depth difference") && <p>{routeData.safe_route.avoided_risk_summary}</p>}
                     </div>
-                    <div className="route-source-note">Elevation-aware estimate · {routeData.source}</div>
                     <button className="route-share-alert-button" type="button" onClick={() => shareAlert(routeEnd, routeData)}><Share2 size={13} />Share Alert</button>
                   </>
                 ) : <p className="route-empty-state">{routeStatus === "offline" ? "Routes are currently unavailable." : "Choose a start and destination to compare routes."}</p>}
@@ -2075,7 +2069,7 @@ function App() {
                     {reportPhoto && (
                       <div className="report-photo-preview">
                         <img src={reportPhoto} alt="Drain report evidence preview" />
-                        <span><strong>{reportPhotoName}</strong><small>Resized for portable report upload</small></span>
+                        <span><strong>{reportPhotoName}</strong><small>Ready to submit</small></span>
                         <button type="button" aria-label="Remove photo" title="Remove photo" onClick={() => { setReportPhoto(""); setReportPhotoName(""); setReportResult(null); }}>×</button>
                       </div>
                     )}
@@ -2132,13 +2126,8 @@ function App() {
           ) : activeTool === "food" ? (
             <section className="gd-feature-placeholder" id="food-panel" aria-label="Safe centers and emergency food">
               <div className="gd-placeholder-icon"><Utensils size={22} /></div>
-              <h2>Safe Centers &amp; Emergency Food</h2>
-              <p>Free OpenStreetMap (Overpass API) + verified Neon DB relief shelters, Amma Unavagam, shops, direct Call buttons, and live availability updates are coming in <strong>Step 3</strong>.</p>
-              <small>No fake sample pins or unauthorized commercial scraping are shown.</small>
-              <div className="gd-placeholder-actions">
-                <button type="button" onClick={() => { setActiveTool("route"); setPanelOpen(true); setMobileDrawerOpen(true); }}><Route size={15} />Open Safe Route</button>
-                <button type="button" className="gd-btn-secondary" onClick={() => { setActiveTool("flood"); setMobileDrawerOpen(false); }}><MapIcon size={15} />Back to Map</button>
-              </div>
+              <h2>Safe Centers &amp; Food</h2>
+              <p>{language === "ta" ? "\u0B85\u0BB0\u0BC1\u0B95\u0BBF\u0BB2\u0BC1\u0BB3\u0BCD\u0BB3 \u0BA8\u0BBF\u0BB5\u0BBE\u0BB0\u0BA3 \u0BAE\u0BC1\u0B95\u0BBE\u0BAE\u0BCD\u0B95\u0BB3\u0BC1\u0BAE\u0BCD \u0B89\u0BA3\u0BB5\u0BC1 \u0BAE\u0BC8\u0BAF\u0B99\u0BCD\u0B95\u0BB3\u0BC1\u0BAE\u0BCD \u0BB5\u0BBF\u0BB0\u0BC8\u0BB5\u0BBF\u0BB2\u0BCD \u0B87\u0B99\u0BCD\u0B95\u0BC7 \u0B87\u0BA3\u0BC8\u0B95\u0BCD\u0B95\u0BAA\u0BCD\u0BAA\u0B9F\u0BC1\u0BAE\u0BCD." : "Nearby relief shelters and food centers will appear here soon."}</p>
             </section>
           ) : activeTool === "more" ? (
             <section className="gd-more-panel" id="more-panel" aria-label="Settings and extra tools">
@@ -2150,7 +2139,7 @@ function App() {
                 </button>
                 <button type="button" className="gd-more-item" onClick={() => { if (demoMode) { setDemoMode(false); setDemoStep(0); setHeavyRainTest(false); } else { setDemoMode(true); setActiveTool("flood"); } }}>
                   <span className="gd-more-icon"><Compass size={18} /></span>
-                  <span className="gd-more-copy"><strong>Demo Mode</strong><small>{demoMode ? "Simulation active (rain slider & sample photo)" : "Enable simulation controls for presentation"}</small></span>
+                  <span className="gd-more-copy"><strong>Demo Mode</strong><small>{demoMode ? "Simulation active (rain slider & sample photo)" : "Try simulated rain scenarios"}</small></span>
                   <span className={`gd-more-pill ${demoMode ? "gd-pill-warn" : ""}`}>{demoMode ? "ON" : "OFF"}</span>
                 </button>
                 <button type="button" className="gd-more-item" onClick={() => { setActiveTool("planner"); setPanelOpen(true); setMobileDrawerOpen(true); }}>
@@ -2165,21 +2154,22 @@ function App() {
                 </button>
                 <button type="button" className="gd-more-item" onClick={downloadActionReport}>
                   <span className="gd-more-icon"><Download size={18} /></span>
-                  <span className="gd-more-copy"><strong>Download Action Report</strong><small>Save printable HTML summary for this area</small></span>
+                  <span className="gd-more-copy"><strong>Download Action Report</strong><small>Save printable flood summary</small></span>
                   <ArrowUpRight size={16} className="gd-more-arrow" />
                 </button>
                 <button type="button" className="gd-more-item" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}>
                   <span className="gd-more-icon">{theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}</span>
-                  <span className="gd-more-copy"><strong>Map Card Theme</strong><small>Currently {theme === "dark" ? "Dark" : "High-contrast Light"}</small></span>
+                  <span className="gd-more-copy"><strong>Map Card Theme</strong><small>{theme === "dark" ? "Dark cards" : "Light cards"}</small></span>
                   <span className="gd-more-pill">{theme === "dark" ? "Dark" : "Light"}</span>
                 </button>
                 <div className="gd-more-item gd-more-disabled" aria-disabled="true">
                   <span className="gd-more-icon"><Lock size={18} /></span>
-                  <span className="gd-more-copy"><strong>Manager &amp; Field Worker Login</strong><small>Ward tickets &amp; verification — coming in Step 4</small></span>
+                  <span className="gd-more-copy"><strong>Manager &amp; Field Worker Login</strong><small>Staff portal — coming soon</small></span>
                   <span className="gd-more-pill">Soon</span>
                 </div>
               </div>
-              <p className="gd-more-note">Public users can check maps, routes, and submit reports without signing in.</p>
+              <div className="gd-more-stats"><Shield size={14} aria-hidden="true" /><span>{civicRank}</span><strong>{civicPoints} pts</strong></div>
+              <p className="gd-more-note">Risk and elevation values are estimates.</p>
             </section>
           ) : (
             <section className="planner-panel" id="planner-panel" aria-label="City planner what-if simulator">
@@ -2231,12 +2221,6 @@ function App() {
               </div>
             </section>
           )}
-
-          <div className="sidebar-spacer" />
-          <button className="recenter-button" type="button" onClick={() => setFlyRequest((count) => count + 1)}>
-            <Compass size={17} /><span>Recenter to {selectedLocation.name}</span><ArrowUpRight className="button-arrow" size={15} />
-          </button>
-          <div className="sidebar-footnote"><CircleHelp size={14} /><span>Risk and elevation values are estimates.</span></div>
         </aside>
         {!panelOpen && (
           <button className="panel-edge-toggle" type="button" aria-label="Expand tool panel" title="Expand tool panel" onClick={() => setPanelOpen(true)}>»</button>
