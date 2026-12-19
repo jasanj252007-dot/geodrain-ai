@@ -449,3 +449,34 @@ def update_safe_center_by_id(center_id, status=None, phone=None, notes=None, ope
         raise
     finally:
         connection.close()
+
+
+def verify_safe_center(center_id, verified=True):
+    initialize_database()
+    connection, using_pg = _connect()
+    try:
+        current = connection.execute(
+            _sql("SELECT * FROM safe_centers WHERE id = ?", using_pg),
+            (center_id,),
+        ).fetchone()
+        if current is None:
+            return None
+        updated_at = datetime.now(timezone.utc).isoformat()
+        connection.execute(
+            _sql(
+                "UPDATE safe_centers SET verified = ?, updated_at = ? WHERE id = ?",
+                using_pg,
+            ),
+            (int(bool(verified)), updated_at, center_id),
+        )
+        connection.commit()
+        updated = connection.execute(
+            _sql("SELECT * FROM safe_centers WHERE id = ?", using_pg),
+            (center_id,),
+        ).fetchone()
+        return _serialize_center(updated)
+    except Exception:
+        _safe_rollback(connection)
+        raise
+    finally:
+        connection.close()
