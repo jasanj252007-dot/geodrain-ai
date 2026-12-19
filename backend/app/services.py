@@ -47,6 +47,8 @@ _ELEVATION_CACHE = {}
 _ELEVATION_CACHE_TTL = 21600
 _ROUTE_CACHE = {}
 _ROUTE_CACHE_TTL = 600
+_CENTERS_CACHE = {}
+_CENTERS_CACHE_TTL = 1800
 
 
 def _cache_get(cache, key, ttl):
@@ -977,4 +979,269 @@ def find_safe_routes(start_lat, start_lng, end_lat, end_lng, rainfall_mm, active
         "source": src_label,
         "rainfall_mm": rainfall_mm,
         "reports_checked": len(reports),
+    }
+
+
+def _clean_phone(raw):
+    if not raw:
+        return "", ""
+    first = str(raw).split(";")[0].split(",")[0].strip()
+    has_plus = first.startswith("+")
+    digits = "".join(ch for ch in first if ch.isdigit())
+    if len(digits) < 3 or len(digits) > 15:
+        return "", ""
+    tel = f"+{digits}" if has_plus else digits
+    return first[:40], tel
+
+
+def _classify_osm_center(tags):
+    amenity = str(tags.get("amenity", "")).lower()
+    social = str(tags.get("social_facility", "")).lower()
+    shop = str(tags.get("shop", "")).lower()
+    name_cf = str(tags.get("name", "")).casefold()
+    if amenity in ("shelter", "community_centre", "social_facility") or social == "shelter":
+        return "shelter"
+    if amenity in ("hospital", "clinic", "pharmacy"):
+        return "medical"
+    if amenity == "drinking_water":
+        return "water"
+    if (
+        amenity in ("soup_kitchen", "food_bank", "restaurant", "fast_food", "cafe")
+        or shop in ("supermarket", "convenience")
+        or "unavagam" in name_cf
+        or "\u0b89\u0ba3\u0bb5\u0b95\u0bae\u0bcd" in name_cf
+    ):
+        return "food"
+    return None
+
+
+def _extract_osm_center(element, ref_lat, ref_lng):
+    el_type = element.get("type", "node")
+    el_id = element.get("id")
+    tags = element.get("tags") or {}
+    category = _classify_osm_center(tags)
+    if not category or el_id is None:
+        return None
+    if el_type == "node":
+        lat = element.get("lat")
+        lng = element.get("lon")
+    else:
+        center = element.get("center") or {}
+        lat = center.get("lat")
+        lng = center.get("lon")
+    if lat is None or lng is None:
+        return None
+    try:
+        lat_f, lng_f = float(lat), float(lng)
+    except (TypeError, ValueError):
+        return None
+
+    name = str(tags.get("name") or tags.get("name:en") or "").strip()
+    if not name:
+        if category == "water":
+            name = "Drinking Water Point"
+        elif category == "shelter":
+            name = "Public Shelter / Community Hall"
+        else:
+            return None
+
+    addr_parts = [
+        tags.get("addr:housenumber"),
+        tags.get("addr:street"),
+        tags.get("addr:suburb") or tags.get("addr:neighbourhood"),
+        tags.get("addr:city") or tags.get("addr:district"),
+    ]
+    address = ", ".join(str(p).strip() for p in addr_parts if p and str(p).strip())
+    raw_phone = (
+        tags.get("phone")
+        or tags.get("contact:phone")
+        or tags.get("contact:mobile")
+        or tags.get("mobile")
+        or ""
+    )
+    phone_display, phone_tel = _clean_phone(raw_phone)
+    name_cf = name.casefold()
+    is_amma = "amma unavagam" in name_cf or "\u0b85\u0bae\u0bcd\u0bae\u0bbe \u0b89\u0ba3\u0bb5\u0b95\u0bae\u0bcd" in name_cf
+    sublabel = (
+        "Amma Unavagam"
+        if is_amma
+        else (tags.get("amenity") or tags.get("shop") or category).replace("_", " ").title()
+    )
+    dist_m = round(haversine_km((ref_lat, ref_lng), (lat_f, lng_f)) * 1000)
+
+    return {
+        "id": f"osm-{el_type}-{el_id}",
+        "osm_ref": f"{el_type}/{el_id}",
+        "db_id": None,
+        "name": name,
+        "category": category,
+        "sublabel": sublabel,
+        "is_amma_unavagam": is_amma,
+        "lat": lat_f,
+        "lng": lng_f,
+        "address": address,
+        "phone": phone_display,
+        "phone_tel": phone_tel,
+        "opening_hours": str(tags.get("opening_hours", "")).strip()[:80],
+        "status": "UNKNOWN",
+        "notes": "",
+        "verified": False,
+        "source": "osm",
+        "distance_m": dist_m,
+        "updated_at": None,
+    }
+
+
+def _fetch_overpass_centers(lat, lng, radius_m, category):
+    import json
+    import urllib.request
+
+    cache_key = (round(float(lat), 3), round(float(lng), 3), int(radius_m), category)
+    cached, hit = _cache_get(_CENTERS_CACHE, cache_key, _CENTERS_CACHE_TTL)
+    if hit:
+        return [dict(item) for item in cached], True
+
+    if category == "shelter":
+        clauses = [f'nwr(around:{radius_m},{lat:.5f},{lng:.5f})["amenity"~"^(shelter|community_centre|social_facility)$"];']
+    elif category == "food":
+        clauses = [
+            f'nwr(around:{radius_m},{lat:.5f},{lng:.5f})["amenity"~"^(soup_kitchen|food_bank|restaurant|fast_food|cafe)$"]["name"];',
+            f'nwr(around:{radius_m},{lat:.5f},{lng:.5f})["shop"~"^(supermarket|convenience)$"]["name"];',
+        ]
+    elif category == "medical":
+        clauses = [f'nwr(around:{radius_m},{lat:.5f},{lng:.5f})["amenity"~"^(hospital|clinic|pharmacy)$"];']
+    elif category == "water":
+        clauses = [f'nwr(around:{radius_m},{lat:.5f},{lng:.5f})["amenity"="drinking_water"];']
+    else:
+        clauses = [
+            f'nwr(around:{radius_m},{lat:.5f},{lng:.5f})["amenity"~"^(shelter|community_centre|social_facility|soup_kitchen|food_bank|drinking_water|hospital|clinic|pharmacy)$"];',
+            f'nwr(around:{radius_m},{lat:.5f},{lng:.5f})["shop"~"^(supermarket|convenience)$"]["name"];',
+            f'nwr(around:{radius_m},{lat:.5f},{lng:.5f})["amenity"~"^(restaurant|fast_food)$"]["name"];',
+        ]
+
+    query = "[out:json][timeout:8];(" + "".join(clauses) + ");out center tags 120;"
+    body = urllib.parse.urlencode({"data": query}).encode("utf-8")
+    overpass_url = globals().get("OVERPASS_URL", "https://overpass-api.de/api/interpreter")
+    req = urllib.request.Request(
+        overpass_url,
+        data=body,
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "User-Agent": "GeoDrainAI/1.0 (Tamil Nadu urban flood assistance)",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=11) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        items = []
+        seen = set()
+        for element in payload.get("elements", []):
+            item = _extract_osm_center(element, lat, lng)
+            if not item or item["osm_ref"] in seen:
+                continue
+            seen.add(item["osm_ref"])
+            items.append(item)
+        _cache_set(_CENTERS_CACHE, cache_key, items, max_size=100)
+        return [dict(item) for item in items], True
+    except (OSError, ValueError, KeyError, TypeError):
+        return [], False
+
+
+def _merge_centers(osm_items, db_centers, lat, lng, radius_m, category):
+    overrides = {}
+    custom_items = []
+    for row in db_centers or []:
+        if row.get("osm_ref"):
+            overrides[row["osm_ref"]] = row
+        else:
+            row_cat = row.get("category")
+            if category != "all" and row_cat != category:
+                continue
+            dist_m = round(haversine_km((lat, lng), (float(row["lat"]), float(row["lng"]))) * 1000)
+            if dist_m > max(radius_m * 1.5, 6000):
+                continue
+            phone_display, phone_tel = _clean_phone(row.get("phone", ""))
+            custom_items.append(
+                {
+                    "id": row["id"],
+                    "osm_ref": None,
+                    "db_id": row["id"],
+                    "name": row["name"],
+                    "category": row_cat,
+                    "sublabel": "Verified Center" if row.get("verified") else "Community Added",
+                    "is_amma_unavagam": "amma unavagam" in row["name"].casefold() or "\u0b85\u0bae\u0bcd\u0bae\u0bbe \u0b89\u0ba3\u0bb5\u0b95\u0bae\u0bcd" in row["name"].casefold(),
+                    "lat": float(row["lat"]),
+                    "lng": float(row["lng"]),
+                    "address": row.get("address", ""),
+                    "phone": phone_display,
+                    "phone_tel": phone_tel,
+                    "opening_hours": row.get("opening_hours", ""),
+                    "status": row.get("status", "UNKNOWN"),
+                    "notes": row.get("notes", ""),
+                    "verified": bool(row.get("verified", False)),
+                    "source": row.get("source", "community"),
+                    "distance_m": dist_m,
+                    "updated_at": row.get("updated_at"),
+                }
+            )
+
+    merged = []
+    for item in osm_items:
+        if category != "all" and item["category"] != category:
+            continue
+        item_copy = dict(item)
+        item_copy["distance_m"] = round(haversine_km((lat, lng), (item_copy["lat"], item_copy["lng"])) * 1000)
+        ov = overrides.get(item_copy["osm_ref"])
+        if ov:
+            item_copy["db_id"] = ov.get("id")
+            item_copy["status"] = ov.get("status") or item_copy["status"]
+            item_copy["notes"] = ov.get("notes") or ""
+            item_copy["verified"] = bool(ov.get("verified", False))
+            item_copy["updated_at"] = ov.get("updated_at")
+            if ov.get("phone"):
+                p_disp, p_tel = _clean_phone(ov["phone"])
+                if p_tel:
+                    item_copy["phone"] = p_disp
+                    item_copy["phone_tel"] = p_tel
+            if ov.get("opening_hours"):
+                item_copy["opening_hours"] = ov["opening_hours"]
+        merged.append(item_copy)
+
+    status_rank = {"OPEN": 0, "LIMITED": 1, "UNKNOWN": 2, "CLOSED": 3}
+    combined = custom_items + merged
+    combined.sort(key=lambda c: (status_rank.get(c["status"], 2), 0 if c["verified"] else 1, c["distance_m"]))
+
+    if category == "all":
+        caps = {"shelter": 12, "food": 15, "medical": 12, "water": 10}
+        counts = {k: 0 for k in caps}
+        balanced = []
+        for item in combined:
+            cat = item["category"]
+            if counts.get(cat, 0) < caps.get(cat, 10):
+                balanced.append(item)
+                counts[cat] = counts.get(cat, 0) + 1
+        balanced.sort(key=lambda c: (status_rank.get(c["status"], 2), c["distance_m"]))
+        return balanced[:45]
+    return combined[:30]
+
+
+def find_safe_centers(lat, lng, radius_m=3000, category="all", db_centers=None):
+    safe_radius = int(clamp(radius_m, 500, 6000))
+    cat = category if category in ("all", "shelter", "food", "medical", "water") else "all"
+    osm_items, overpass_ok = _fetch_overpass_centers(lat, lng, safe_radius, cat)
+    centers = _merge_centers(osm_items, db_centers, lat, lng, safe_radius, cat)
+    summary = {
+        "total": len(centers),
+        "shelter": sum(1 for c in centers if c["category"] == "shelter"),
+        "food": sum(1 for c in centers if c["category"] == "food"),
+        "medical": sum(1 for c in centers if c["category"] == "medical"),
+        "water": sum(1 for c in centers if c["category"] == "water"),
+    }
+    return {
+        "centers": centers,
+        "summary": summary,
+        "overpass_available": overpass_ok,
+        "radius_m": safe_radius,
+        "category": cat,
     }

@@ -5,15 +5,22 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.data.avadi_zones import AVADI_ZONES
 from app.database import (
+    CENTER_CATEGORIES,
+    CENTER_STATUSES,
     REPORT_STATUSES,
     create_report,
+    create_safe_center,
     get_report,
     initialize_database,
     list_reports,
+    list_safe_centers,
     report_summary,
     update_report,
+    update_safe_center_by_id,
+    upsert_osm_center_status,
 )
 from app.services import (
+    find_safe_centers,
     find_safe_routes,
     get_live_weather,
     haversine_km,
@@ -376,4 +383,137 @@ def report_status_update(report_id: str, payload: dict[str, object]) -> dict[str
     if requested_status == "WORKER_ASSIGNED" and not crew_name:
         crew_name = current["assigned_crew"] or "Rapid Drain Response Crew #1"
     updated = update_report(report_id, requested_status, crew_name)
+    return updated
+
+
+
+@app.get("/api/centers/nearby")
+def centers_nearby(
+    lat: float = Query(..., ge=8, le=14),
+    lng: float = Query(..., ge=76, le=81.5),
+    radius_m: int = Query(default=3000, ge=500, le=6000),
+    category: str = Query(default="all"),
+) -> dict[str, object]:
+    if category not in ("all", *CENTER_CATEGORIES):
+        raise HTTPException(status_code=422, detail="Unsupported center category.")
+    try:
+        db_centers = list_safe_centers()
+    except Exception:
+        db_centers = []
+    return find_safe_centers(lat, lng, radius_m, category, db_centers)
+
+
+@app.post("/api/centers")
+def add_safe_center(payload: dict[str, object]) -> dict[str, object]:
+    name = payload.get("name")
+    category = payload.get("category")
+    status = payload.get("status", "OPEN")
+    address = payload.get("address", "")
+    phone = payload.get("phone", "")
+    opening_hours = payload.get("opening_hours", "")
+    notes = payload.get("notes", "")
+    lat = payload.get("lat")
+    lng = payload.get("lng")
+
+    if not isinstance(name, str) or not name.strip() or len(name) > 120:
+        raise HTTPException(status_code=422, detail="Enter a center name (up to 120 chars).")
+    if category not in CENTER_CATEGORIES:
+        raise HTTPException(status_code=422, detail="Choose shelter, food, medical, or water.")
+    if status not in CENTER_STATUSES:
+        raise HTTPException(status_code=422, detail="Invalid center status.")
+    if isinstance(lat, bool) or not isinstance(lat, (int, float)) or not math.isfinite(lat) or not 8 <= lat <= 14:
+        raise HTTPException(status_code=422, detail="Latitude must be within Tamil Nadu.")
+    if isinstance(lng, bool) or not isinstance(lng, (int, float)) or not math.isfinite(lng) or not 76 <= lng <= 81.5:
+        raise HTTPException(status_code=422, detail="Longitude must be within Tamil Nadu.")
+    for field_name, val, max_len in (
+        ("address", address, 200),
+        ("phone", phone, 40),
+        ("opening_hours", opening_hours, 80),
+        ("notes", notes, 300),
+    ):
+        if not isinstance(val, str) or len(val) > max_len:
+            raise HTTPException(status_code=422, detail=f"{field_name} is invalid or too long.")
+
+    return create_safe_center(
+        {
+            "name": name.strip(),
+            "category": category,
+            "lat": float(lat),
+            "lng": float(lng),
+            "address": address.strip(),
+            "phone": phone.strip(),
+            "opening_hours": opening_hours.strip(),
+            "status": status,
+            "notes": notes.strip(),
+            "verified": False,
+            "source": "community",
+        }
+    )
+
+
+@app.patch("/api/centers/status")
+def update_osm_or_center_status(payload: dict[str, object]) -> dict[str, object]:
+    osm_ref = payload.get("osm_ref")
+    name = payload.get("name")
+    category = payload.get("category")
+    status = payload.get("status")
+    lat = payload.get("lat")
+    lng = payload.get("lng")
+    address = payload.get("address", "")
+    phone = payload.get("phone", "")
+    opening_hours = payload.get("opening_hours", "")
+    notes = payload.get("notes", "")
+
+    if not isinstance(osm_ref, str) or not osm_ref.strip() or len(osm_ref) > 64:
+        raise HTTPException(status_code=422, detail="A valid osm_ref is required.")
+    if not isinstance(name, str) or not name.strip() or len(name) > 120:
+        raise HTTPException(status_code=422, detail="A valid center name is required.")
+    if category not in CENTER_CATEGORIES:
+        raise HTTPException(status_code=422, detail="Invalid center category.")
+    if status not in CENTER_STATUSES:
+        raise HTTPException(status_code=422, detail="Invalid center status.")
+    if isinstance(lat, bool) or not isinstance(lat, (int, float)) or not math.isfinite(lat) or not 8 <= lat <= 14:
+        raise HTTPException(status_code=422, detail="Latitude must be within Tamil Nadu.")
+    if isinstance(lng, bool) or not isinstance(lng, (int, float)) or not math.isfinite(lng) or not 76 <= lng <= 81.5:
+        raise HTTPException(status_code=422, detail="Longitude must be within Tamil Nadu.")
+
+    return upsert_osm_center_status(
+        osm_ref=osm_ref.strip(),
+        name=name.strip(),
+        category=category,
+        lat=float(lat),
+        lng=float(lng),
+        status=status,
+        address=address.strip()[:200] if isinstance(address, str) else "",
+        phone=phone.strip()[:40] if isinstance(phone, str) else "",
+        opening_hours=opening_hours.strip()[:80] if isinstance(opening_hours, str) else "",
+        notes=notes.strip()[:300] if isinstance(notes, str) else "",
+    )
+
+
+@app.patch("/api/centers/{center_id}")
+def patch_safe_center(center_id: str, payload: dict[str, object]) -> dict[str, object]:
+    status = payload.get("status")
+    phone = payload.get("phone")
+    notes = payload.get("notes")
+    opening_hours = payload.get("opening_hours")
+
+    if status is not None and status not in CENTER_STATUSES:
+        raise HTTPException(status_code=422, detail="Invalid center status.")
+    if phone is not None and (not isinstance(phone, str) or len(phone) > 40):
+        raise HTTPException(status_code=422, detail="Phone number is too long.")
+    if notes is not None and (not isinstance(notes, str) or len(notes) > 300):
+        raise HTTPException(status_code=422, detail="Notes must be 300 chars or fewer.")
+    if opening_hours is not None and (not isinstance(opening_hours, str) or len(opening_hours) > 80):
+        raise HTTPException(status_code=422, detail="Opening hours too long.")
+
+    updated = update_safe_center_by_id(
+        center_id,
+        status=status,
+        phone=phone.strip() if isinstance(phone, str) else None,
+        notes=notes.strip() if isinstance(notes, str) else None,
+        opening_hours=opening_hours.strip() if isinstance(opening_hours, str) else None,
+    )
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Center not found.")
     return updated
