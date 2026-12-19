@@ -64,6 +64,9 @@ import {
   ExternalLink,
   Footprints,
   Square,
+  HeartPulse,
+  Phone,
+  Plus,
   WifiOff,
 } from "lucide-react";
 import markerIconUrl from "leaflet/dist/images/marker-icon.png";
@@ -1063,6 +1066,37 @@ function buildGoogleMapsUrl(start, end, modeId) {
   return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(dest)}&travelmode=${mode.gmap}`;
 }
 
+const CENTER_CATEGORIES = [
+  { id: "all", label: "All" },
+  { id: "shelter", label: "Shelter" },
+  { id: "food", label: "Food" },
+  { id: "medical", label: "Medical" },
+  { id: "water", label: "Water" },
+];
+
+const CENTER_MARKER_COLORS = {
+  shelter: "#38bdf8",
+  food: "#f59e0b",
+  medical: "#ef4444",
+  water: "#06b6d4",
+};
+
+function makeCenterIcon(category) {
+  const color = CENTER_MARKER_COLORS[category] || "#38bdf8";
+  const letter = category === "shelter" ? "S" : category === "food" ? "F" : category === "medical" ? "+" : "W";
+  return L.divIcon({
+    className: "center-map-pin-wrap",
+    html: `<span class="center-map-pin" style="background:${color}">${letter}</span>`,
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
+  });
+}
+
+function formatDistanceLabel(distM) {
+  const m = Number(distM) || 0;
+  return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`;
+}
+
 function App() {
   const [backendStatus, setBackendStatus] = useState("checking");
   const [showSplash, setShowSplash] = useState(true);
@@ -1089,6 +1123,14 @@ function App() {
   const [travelMode, setTravelMode] = useState("car");
   const [livePosition, setLivePosition] = useState(null);
   const [isLiveTracking, setIsLiveTracking] = useState(false);
+  const [centerCategory, setCenterCategory] = useState("all");
+  const [centersData, setCentersData] = useState({ centers: [], summary: { total: 0 }, overpass_available: true });
+  const [centersStatus, setCentersStatus] = useState("idle");
+  const [centerRevision, setCenterRevision] = useState(0);
+  const [centerBusyId, setCenterBusyId] = useState("");
+  const [showAddCenter, setShowAddCenter] = useState(false);
+  const [newCenter, setNewCenter] = useState({ name: "", category: "food", phone: "", address: "", notes: "" });
+  const [addCenterStatus, setAddCenterStatus] = useState("");
   const [liveFollowPaused, setLiveFollowPaused] = useState(false);
   const [liveRecenterTick, setLiveRecenterTick] = useState(0);
   const gpsWatchRef = useRef(null);
@@ -1302,6 +1344,30 @@ function App() {
   useEffect(() => {
     refreshReports();
   }, []);
+
+  useEffect(() => {
+    if (activeTool !== "food") return undefined;
+    const target = livePosition || selectedLocation;
+    if (!target) return undefined;
+    const controller = new AbortController();
+    setCentersStatus("loading");
+    const params = new URLSearchParams({
+      lat: String(target.lat),
+      lng: String(target.lng),
+      radius_m: "3000",
+      category: centerCategory,
+    });
+    fetch(`${API_BASE_URL}/api/centers/nearby?${params}`, { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Centers fetch failed"))))
+      .then((data) => {
+        setCentersData(data);
+        setCentersStatus("ready");
+      })
+      .catch((err) => {
+        if (err.name !== "AbortError") setCentersStatus("offline");
+      });
+    return () => controller.abort();
+  }, [activeTool, selectedLocation.lat, selectedLocation.lng, livePosition?.lat, livePosition?.lng, centerCategory, centerRevision]);
 
   useEffect(() => {
     if (!gpsMessage) return undefined;
@@ -1837,6 +1903,101 @@ function App() {
 
   function handleMapScan(location) {
     selectLocation(location, false, true);
+  }
+
+  async function updateCenterStatus(center, nextStatus) {
+    setCenterBusyId(center.id);
+    try {
+      const isSavedDb = Boolean(center.db_id);
+      const url = isSavedDb
+        ? `${API_BASE_URL}/api/centers/${encodeURIComponent(center.db_id)}`
+        : `${API_BASE_URL}/api/centers/status`;
+      const body = isSavedDb
+        ? { status: nextStatus }
+        : {
+            osm_ref: center.osm_ref,
+            name: center.name,
+            category: center.category,
+            lat: center.lat,
+            lng: center.lng,
+            address: center.address || "",
+            phone: center.phone || "",
+            opening_hours: center.opening_hours || "",
+            status: nextStatus,
+            notes: center.notes || "",
+          };
+      const res = await fetch(url, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error("Update failed");
+      setCenterRevision((n) => n + 1);
+      setGpsStatus("ready");
+      setGpsMessage(`Marked ${center.name} as ${nextStatus}.`);
+    } catch {
+      setGpsStatus("error");
+      setGpsMessage("Could not update center status.");
+    } finally {
+      setCenterBusyId("");
+    }
+  }
+
+  async function submitNewCenter(event) {
+    event.preventDefault();
+    if (!newCenter.name.trim()) {
+      setAddCenterStatus("Enter a center name.");
+      return;
+    }
+    const target = livePosition || selectedLocation;
+    setAddCenterStatus("saving");
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/centers`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newCenter.name.trim(),
+          category: newCenter.category,
+          lat: target.lat,
+          lng: target.lng,
+          phone: newCenter.phone.trim(),
+          address: newCenter.address.trim(),
+          notes: newCenter.notes.trim(),
+          status: "OPEN",
+        }),
+      });
+      if (!res.ok) throw new Error("Save failed");
+      setNewCenter({ name: "", category: "food", phone: "", address: "", notes: "" });
+      setShowAddCenter(false);
+      setAddCenterStatus("");
+      setCenterRevision((n) => n + 1);
+      setGpsStatus("ready");
+      setGpsMessage("Center added.");
+    } catch {
+      setAddCenterStatus("Could not save center. Check connection.");
+    }
+  }
+
+  function routeToCenter(center) {
+    if (livePosition) {
+      setRouteStart({
+        name: "My Live Location",
+        district: "Current position",
+        lat: livePosition.lat,
+        lng: livePosition.lng,
+      });
+    } else {
+      setRouteStart(selectedLocation);
+    }
+    setRouteEnd({
+      name: center.name,
+      district: center.address || center.sublabel || "Tamil Nadu",
+      lat: center.lat,
+      lng: center.lng,
+    });
+    setSelectedRouteIdx(0);
+    setActiveTool("route");
+    setMobileDrawerOpen(true);
   }
 
   function swapRouteEndpoints() {
@@ -2614,10 +2775,166 @@ function App() {
               )}
             </section>
           ) : activeTool === "food" ? (
-            <section className="gd-feature-placeholder" id="food-panel" aria-label="Safe centers and emergency food">
-              <div className="gd-placeholder-icon"><Utensils size={22} /></div>
-              <h2>Safe Centers &amp; Food</h2>
-              <p>{language === "ta" ? "\u0B85\u0BB0\u0BC1\u0B95\u0BBF\u0BB2\u0BC1\u0BB3\u0BCD\u0BB3 \u0BA8\u0BBF\u0BB5\u0BBE\u0BB0\u0BA3 \u0BAE\u0BC1\u0B95\u0BBE\u0BAE\u0BCD\u0B95\u0BB3\u0BC1\u0BAE\u0BCD \u0B89\u0BA3\u0BB5\u0BC1 \u0BAE\u0BC8\u0BAF\u0B99\u0BCD\u0B95\u0BB3\u0BC1\u0BAE\u0BCD \u0BB5\u0BBF\u0BB0\u0BC8\u0BB5\u0BBF\u0BB2\u0BCD \u0B87\u0B99\u0BCD\u0B95\u0BC7 \u0B87\u0BA3\u0BC8\u0B95\u0BCD\u0B95\u0BAA\u0BCD\u0BAA\u0B9F\u0BC1\u0BAE\u0BCD." : "Nearby relief shelters and food centers will appear here soon."}</p>
+            <section className="food-panel" id="food-panel" aria-label="Safe centers and emergency food">
+              <div className="food-head-row">
+                <div className="simulator-section-heading">
+                  <span className="simulator-heading-icon"><Utensils size={16} /></span>
+                  <div>
+                    <h2>Safe Centers &amp; Food</h2>
+                    <p>Within 3 km · {centersData.summary?.total || 0} found</p>
+                  </div>
+                </div>
+                <div className="food-head-actions">
+                  <button
+                    className="pick-map-icon-btn"
+                    type="button"
+                    aria-label="Refresh centers"
+                    title="Refresh"
+                    onClick={() => setCenterRevision((n) => n + 1)}
+                  >
+                    <RefreshCw size={15} className={centersStatus === "loading" ? "loading-icon" : ""} />
+                  </button>
+                  <button
+                    className={`pick-map-icon-btn ${showAddCenter ? "pick-map-active" : ""}`}
+                    type="button"
+                    aria-label="Add a center"
+                    title="Add center"
+                    onClick={() => { setShowAddCenter((open) => !open); setAddCenterStatus(""); }}
+                  >
+                    {showAddCenter ? <X size={15} /> : <Plus size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="helpline-strip" aria-label="Tamil Nadu emergency helplines">
+                <a href="tel:1070" className="helpline-chip"><Phone size={12} />1070 Flood</a>
+                <a href="tel:108" className="helpline-chip"><HeartPulse size={12} />108 Med</a>
+                <a href="tel:100" className="helpline-chip"><Shield size={12} />100 Police</a>
+              </div>
+
+              <div className="center-cat-tabs" role="tablist" aria-label="Center categories">
+                {CENTER_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={centerCategory === cat.id}
+                    className={`center-cat-chip ${centerCategory === cat.id ? "center-cat-active" : ""}`}
+                    onClick={() => setCenterCategory(cat.id)}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+
+              {showAddCenter && (
+                <form className="add-center-form" onSubmit={submitNewCenter}>
+                  <strong>Add relief / food center at selected pin</strong>
+                  <input
+                    type="text"
+                    placeholder="Center name (e.g. Community Hall)"
+                    value={newCenter.name}
+                    maxLength={120}
+                    onChange={(e) => setNewCenter((c) => ({ ...c, name: e.target.value }))}
+                  />
+                  <div className="add-center-row">
+                    <select
+                      value={newCenter.category}
+                      onChange={(e) => setNewCenter((c) => ({ ...c, category: e.target.value }))}
+                    >
+                      <option value="food">Food / Meals</option>
+                      <option value="shelter">Shelter</option>
+                      <option value="medical">Medical</option>
+                      <option value="water">Water</option>
+                    </select>
+                    <input
+                      type="tel"
+                      placeholder="Phone (optional)"
+                      value={newCenter.phone}
+                      maxLength={40}
+                      onChange={(e) => setNewCenter((c) => ({ ...c, phone: e.target.value }))}
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Address / landmark (optional)"
+                    value={newCenter.address}
+                    maxLength={200}
+                    onChange={(e) => setNewCenter((c) => ({ ...c, address: e.target.value }))}
+                  />
+                  {addCenterStatus && addCenterStatus !== "saving" && (
+                    <small className="add-center-err">{addCenterStatus}</small>
+                  )}
+                  <button className="submit-center-btn" type="submit" disabled={addCenterStatus === "saving"}>
+                    {addCenterStatus === "saving" ? "Saving…" : "Save Center"}
+                  </button>
+                </form>
+              )}
+
+              {centersStatus === "loading" && centersData.centers.length === 0 ? (
+                <div className="centers-empty-box">
+                  <LoaderCircle size={18} className="loading-icon" />
+                  <span>Finding nearby shelters &amp; food…</span>
+                </div>
+              ) : centersStatus === "offline" ? (
+                <div className="centers-empty-box">
+                  <span>Could not load centers right now. Tap refresh to retry.</span>
+                </div>
+              ) : centersData.centers.length === 0 ? (
+                <div className="centers-empty-box">
+                  <span>
+                    {centersData.overpass_available === false
+                      ? "Map directory is busy. Tap refresh or add a local center."
+                      : "No centers listed within 3 km for this filter. Use + to add one."}
+                  </span>
+                </div>
+              ) : (
+                <div className="center-card-list">
+                  {centersData.centers.map((center) => (
+                    <article key={center.id} className="center-card">
+                      <div className="center-card-top">
+                        <div className="center-card-title">
+                          <strong>{center.name}</strong>
+                          <small>
+                            {center.sublabel} · {formatDistanceLabel(center.distance_m)}
+                            {center.is_amma_unavagam ? " · Amma Unavagam" : ""}
+                          </small>
+                        </div>
+                        <span className={`center-status-pill center-status-${String(center.status || "UNKNOWN").toLowerCase()}`}>
+                          {center.status || "UNKNOWN"}
+                        </span>
+                      </div>
+                      {center.address && <p className="center-address">{center.address}</p>}
+                      {center.notes && <p className="center-note">{center.notes}</p>}
+                      <div className="center-actions-row">
+                        {center.phone_tel ? (
+                          <a className="center-call-btn" href={`tel:${center.phone_tel}`}>
+                            <Phone size={13} />Call
+                          </a>
+                        ) : (
+                          <span className="center-no-phone">No phone</span>
+                        )}
+                        <button className="center-route-btn" type="button" onClick={() => routeToCenter(center)}>
+                          <Navigation size={13} />Route
+                        </button>
+                      </div>
+                      <div className="center-status-row" role="group" aria-label={`Update status for ${center.name}`}>
+                        {["OPEN", "LIMITED", "CLOSED"].map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            disabled={centerBusyId === center.id}
+                            className={`center-quick-status ${center.status === st ? "quick-active-" + st.toLowerCase() : ""}`}
+                            onClick={() => updateCenterStatus(center, st)}
+                          >
+                            {st === "OPEN" ? "Open" : st === "LIMITED" ? "Limited" : "Closed"}
+                          </button>
+                        ))}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
             </section>
           ) : activeTool === "more" ? (
             <section className="gd-more-panel" id="more-panel" aria-label="Settings and extra tools">
@@ -2788,6 +3105,16 @@ function App() {
               </>
             )}
             <DrainReportMarkers reports={reports} />
+            {activeTool === "food" && centersData.centers.map((center) => (
+              <Marker key={`map-${center.id}`} position={[center.lat, center.lng]} icon={makeCenterIcon(center.category)}>
+                <Popup>
+                  <strong>{center.name}</strong><br />
+                  {center.sublabel} · {center.status}<br />
+                  {formatDistanceLabel(center.distance_m)}
+                  {center.phone_tel && (<><br /><a href={`tel:${center.phone_tel}`}>Call {center.phone}</a></>)}
+                </Popup>
+              </Marker>
+            ))}
             {livePosition && (
               <>
                 <Circle

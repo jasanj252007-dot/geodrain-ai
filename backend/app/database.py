@@ -8,6 +8,8 @@ DB_PATH = os.path.join(
     "geodrain.db",
 )
 REPORT_STATUSES = ("REPORTED", "WORKER_ASSIGNED", "CLEANING_IN_PROGRESS", "CLEARED")
+CENTER_CATEGORIES = ("shelter", "food", "medical", "water")
+CENTER_STATUSES = ("OPEN", "LIMITED", "CLOSED", "UNKNOWN")
 _initialized_targets = set()
 
 
@@ -91,6 +93,27 @@ def initialize_database(force=False):
         )
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_drain_reports_created_at ON drain_reports(created_at DESC)"
+        )
+        connection.execute(
+            f"""CREATE TABLE IF NOT EXISTS safe_centers (
+                id TEXT PRIMARY KEY,
+                osm_ref TEXT UNIQUE,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL CHECK (category IN ('shelter', 'food', 'medical', 'water')),
+                lat {float_type} NOT NULL,
+                lng {float_type} NOT NULL,
+                address TEXT NOT NULL DEFAULT '',
+                phone TEXT NOT NULL DEFAULT '',
+                opening_hours TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL CHECK (status IN ('OPEN', 'LIMITED', 'CLOSED', 'UNKNOWN')),
+                notes TEXT NOT NULL DEFAULT '',
+                verified INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0, 1)),
+                source TEXT NOT NULL DEFAULT 'community',
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_safe_centers_category ON safe_centers(category)"
         )
         count = connection.execute(
             "SELECT COUNT(*) AS total FROM drain_reports"
@@ -279,3 +302,150 @@ def report_summary(reports):
         "in_progress_count": sum(report["status"] == "CLEANING_IN_PROGRESS" for report in reports),
         "cleared_count": sum(report["status"] == "CLEARED" for report in reports),
     }
+
+
+def _serialize_center(row):
+    center = dict(row)
+    center["verified"] = bool(center["verified"])
+    return center
+
+
+def list_safe_centers():
+    initialize_database()
+    connection, _ = _connect()
+    try:
+        rows = connection.execute(
+            "SELECT * FROM safe_centers ORDER BY verified DESC, updated_at DESC"
+        ).fetchall()
+        return [_serialize_center(row) for row in rows]
+    finally:
+        connection.close()
+
+
+def create_safe_center(center):
+    initialize_database()
+    connection, using_pg = _connect()
+    try:
+        osm_ref = center.get("osm_ref") or None
+        updated_at = datetime.now(timezone.utc).isoformat()
+        if osm_ref:
+            existing = connection.execute(
+                _sql("SELECT * FROM safe_centers WHERE osm_ref = ?", using_pg),
+                (osm_ref,),
+            ).fetchone()
+            if existing:
+                connection.execute(
+                    _sql(
+                        """UPDATE safe_centers
+                           SET name = ?, category = ?, lat = ?, lng = ?, address = ?,
+                               phone = ?, opening_hours = ?, status = ?, notes = ?,
+                               updated_at = ?
+                           WHERE id = ?""",
+                        using_pg,
+                    ),
+                    (
+                        center["name"],
+                        center["category"],
+                        center["lat"],
+                        center["lng"],
+                        center.get("address") or existing["address"],
+                        center.get("phone") or existing["phone"],
+                        center.get("opening_hours") or existing["opening_hours"],
+                        center.get("status", "OPEN"),
+                        center.get("notes") if center.get("notes") != "" else existing["notes"],
+                        updated_at,
+                        existing["id"],
+                    ),
+                )
+                connection.commit()
+                row = connection.execute(
+                    _sql("SELECT * FROM safe_centers WHERE id = ?", using_pg),
+                    (existing["id"],),
+                ).fetchone()
+                return _serialize_center(row)
+
+        center_id = uuid.uuid4().hex
+        connection.execute(
+            _sql(
+                """INSERT INTO safe_centers (
+                    id, osm_ref, name, category, lat, lng, address, phone,
+                    opening_hours, status, notes, verified, source, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                using_pg,
+            ),
+            (
+                center_id, osm_ref, center["name"], center["category"],
+                center["lat"], center["lng"], center.get("address", ""),
+                center.get("phone", ""), center.get("opening_hours", ""),
+                center.get("status", "OPEN"), center.get("notes", ""),
+                int(bool(center.get("verified", False))),
+                center.get("source", "community"), updated_at,
+            ),
+        )
+        connection.commit()
+        row = connection.execute(
+            _sql("SELECT * FROM safe_centers WHERE id = ?", using_pg),
+            (center_id,),
+        ).fetchone()
+        return _serialize_center(row)
+    except Exception:
+        _safe_rollback(connection)
+        raise
+    finally:
+        connection.close()
+
+
+def upsert_osm_center_status(osm_ref, name, category, lat, lng, status, address="", phone="", opening_hours="", notes=""):
+    return create_safe_center(
+        {
+            "osm_ref": osm_ref,
+            "name": name,
+            "category": category,
+            "lat": lat,
+            "lng": lng,
+            "address": address,
+            "phone": phone,
+            "opening_hours": opening_hours,
+            "status": status,
+            "notes": notes,
+            "verified": False,
+            "source": "osm_update",
+        }
+    )
+
+
+def update_safe_center_by_id(center_id, status=None, phone=None, notes=None, opening_hours=None):
+    initialize_database()
+    connection, using_pg = _connect()
+    try:
+        current = connection.execute(
+            _sql("SELECT * FROM safe_centers WHERE id = ?", using_pg),
+            (center_id,),
+        ).fetchone()
+        if current is None:
+            return None
+        next_status = status if status is not None else current["status"]
+        next_phone = phone if phone is not None else current["phone"]
+        next_notes = notes if notes is not None else current["notes"]
+        next_hours = opening_hours if opening_hours is not None else current["opening_hours"]
+        updated_at = datetime.now(timezone.utc).isoformat()
+        connection.execute(
+            _sql(
+                """UPDATE safe_centers
+                   SET status = ?, phone = ?, notes = ?, opening_hours = ?, updated_at = ?
+                   WHERE id = ?""",
+                using_pg,
+            ),
+            (next_status, next_phone, next_notes, next_hours, updated_at, center_id),
+        )
+        connection.commit()
+        updated = connection.execute(
+            _sql("SELECT * FROM safe_centers WHERE id = ?", using_pg),
+            (center_id,),
+        ).fetchone()
+        return _serialize_center(updated)
+    except Exception:
+        _safe_rollback(connection)
+        raise
+    finally:
+        connection.close()
