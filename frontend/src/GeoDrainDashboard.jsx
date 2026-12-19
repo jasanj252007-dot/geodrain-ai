@@ -856,18 +856,15 @@ function MapBehavior({ location, scanEnabled, pickMode, onScan, onPick, onTap, r
   return null;
 }
 
-function RiskZones({ zones, onZoneClick }) {
+function RiskZones({ zones, onZoneClick, rainfall = 0, showLow = false }) {
   if (!zones.length) return null;
+  const visibleZones = showLow || rainfall > 0
+    ? zones
+    : zones.filter((zone) => zone.risk_level !== "LOW");
+  if (!visibleZones.length) return null;
   return (
     <>
-      {zones.length > 1 && (
-        <Polyline
-          positions={zones.map((zone) => [zone.lat, zone.lng])}
-          pathOptions={{ color: "#496b59", weight: 2, opacity: 0.45, dashArray: "5 7" }}
-          interactive={false}
-        />
-      )}
-      {zones.map((zone) => {
+      {visibleZones.map((zone) => {
         const color = riskColors[zone.risk_level] || riskColors.LOW;
         return (
           <Circle
@@ -1322,56 +1319,113 @@ function App() {
     setPickMode(null);
   }
 
+  function formatReversePlace(payload, point) {
+    const address = payload?.address || {};
+    const pick = (...keys) => {
+      for (const k of keys) {
+        const val = String(address[k] || "").trim();
+        if (val) return val;
+      }
+      return "";
+    };
+    const locality = pick(
+      "village", "town", "suburb", "hamlet", "neighbourhood",
+      "quarter", "municipality", "city_district", "city", "locality", "isolated_dwelling"
+    );
+    const road = pick("road", "pedestrian");
+    const county = pick("county");
+    let district = pick("state_district", "county", "city_district", "city") || "Tamil Nadu";
+    district = district.replace(/\s+district$/i, "").trim();
+    const skip = new Set(["india", "tamil nadu", "tamilnadu", "\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD\u0BA8\u0BBE\u0B9F\u0BC1", "unknown"]);
+    const displayParts = String(payload?.display_name || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s && !/^\d+$/.test(s.replace(/\s+/g, "")) && !skip.has(s.toLowerCase()));
+    let name = "";
+    if (locality) {
+      name = district && district.toLowerCase() !== locality.toLowerCase()
+        ? `${locality}, ${district}`
+        : locality;
+    } else if (county) {
+      name = district && district.toLowerCase() !== county.toLowerCase()
+        ? `${county}, ${district}`
+        : county;
+    } else if (road) {
+      name = district && district.toLowerCase() !== road.toLowerCase()
+        ? `${road}, ${district}`
+        : road;
+    } else if (displayParts.length > 0) {
+      name = displayParts.length > 1 && displayParts[1].toLowerCase() !== displayParts[0].toLowerCase()
+        ? `${displayParts[0]}, ${displayParts[1]}`
+        : displayParts[0];
+    } else {
+      const pName = String(payload?.name || "").trim();
+      if (pName && !skip.has(pName.toLowerCase())) name = pName;
+    }
+    if (!name) return null;
+    return { name, district: district || "Tamil Nadu", lat: point.lat, lng: point.lng };
+  }
+
   function resolvePlaceName(point, pointKey = "") {
+    const applyResolved = (resolved) => {
+      setSelectedLocation((current) => distanceMeters(current, point) < 30 ? { ...current, ...resolved } : current);
+      setReportLocation((current) => distanceMeters(current, point) < 30 ? { ...current, ...resolved } : current);
+      setRouteStart((current) => distanceMeters(current, point) < 30 ? { ...current, ...resolved } : current);
+      setRouteEnd((current) => distanceMeters(current, point) < 30 ? { ...current, ...resolved } : current);
+      setSavedPlaces((current) => Object.fromEntries(
+        Object.entries(current).map(([key, saved]) => [
+          key,
+          saved && distanceMeters(saved, point) < 30 ? { ...saved, ...resolved } : saved,
+        ]),
+      ));
+      if (pointKey) {
+        setPlaceCard((current) => current?.pointKey === pointKey
+          ? { ...current, name: resolved.name, district: resolved.district, needsScan: false }
+          : current);
+      }
+    };
+    const isGenericName = (n) => {
+      const s = String(n || "").trim().toLowerCase();
+      return !s || s === "tamil nadu location" || s.startsWith("finding nearby") || s.startsWith("near ");
+    };
+    const directNominatimFallback = () =>
+      fetch(
+        `https://nominatim.openstreetmap.org/reverse?lat=${encodeURIComponent(point.lat.toFixed(6))}&lon=${encodeURIComponent(point.lng.toFixed(6))}&format=jsonv2&addressdetails=1&zoom=16&accept-language=en`,
+      )
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => (data ? formatReversePlace(data, point) : null))
+        .catch(() => null);
+
     const params = new URLSearchParams({ lat: String(point.lat), lng: String(point.lng) });
     fetch(`${API_BASE_URL}/api/locations/reverse?${params}`)
-      .then((response) => {
-        if (!response.ok) throw new Error("Reverse geocoding unavailable");
-        return response.json();
-      })
-      .then((result) => {
-        const resolved = {
-          name: (!result.name || result.name === "Tamil Nadu location") ? ((result.district && result.district !== "Tamil Nadu") ? result.district : "My Location") : result.name,
-          district: result.district || "Tamil Nadu",
+      .then((response) => (response.ok ? response.json() : null))
+      .catch(() => null)
+      .then(async (result) => {
+        if (result && !isGenericName(result.name)) {
+          applyResolved({
+            name: result.name,
+            district: result.district || "Tamil Nadu",
+            lat: point.lat,
+            lng: point.lng,
+          });
+          return;
+        }
+        const direct = await directNominatimFallback();
+        if (direct) {
+          applyResolved(direct);
+          return;
+        }
+        const fallbackName = result?.name && result.name !== "Tamil Nadu location"
+          ? result.name
+          : result?.district && result.district !== "Tamil Nadu"
+            ? result.district
+            : `Area (${Number(point.lat).toFixed(3)}\u00B0N, ${Number(point.lng).toFixed(3)}\u00B0E)`;
+        applyResolved({
+          name: fallbackName,
+          district: result?.district || "Tamil Nadu",
           lat: point.lat,
           lng: point.lng,
-        };
-        setSelectedLocation((current) => distanceMeters(current, point) < 30 ? { ...current, ...resolved } : current);
-        setReportLocation((current) => distanceMeters(current, point) < 30 ? { ...current, ...resolved } : current);
-        setRouteStart((current) => distanceMeters(current, point) < 30 ? { ...current, ...resolved } : current);
-        setRouteEnd((current) => distanceMeters(current, point) < 30 ? { ...current, ...resolved } : current);
-        setSavedPlaces((current) => Object.fromEntries(
-          Object.entries(current).map(([key, saved]) => [
-            key,
-            distanceMeters(saved, point) < 30 ? { ...saved, ...resolved } : saved,
-          ]),
-        ));
-        if (pointKey) {
-          setPlaceCard((current) => current?.pointKey === pointKey
-            ? { ...current, name: resolved.name, district: resolved.district, needsScan: false }
-            : current);
-        }
-      })
-      .catch(() => {
-        const fallbackName = `Area (${Number(point.lat).toFixed(3)}°N, ${Number(point.lng).toFixed(3)}°E)`;
-        const replaceIfFinding = (current) =>
-          current && distanceMeters(current, point) < 30 && String(current.name || "").startsWith("Finding nearby")
-            ? { ...current, name: fallbackName }
-            : current;
-        setSelectedLocation(replaceIfFinding);
-        setReportLocation(replaceIfFinding);
-        setRouteStart(replaceIfFinding);
-        setRouteEnd(replaceIfFinding);
-        setSavedPlaces((current) => Object.fromEntries(
-          Object.entries(current).map(([key, saved]) => [key, saved ? replaceIfFinding(saved) : saved]),
-        ));
-        if (pointKey) {
-          setPlaceCard((current) =>
-            current?.pointKey === pointKey && String(current?.name || "").startsWith("Finding nearby")
-              ? { ...current, name: fallbackName, needsScan: false }
-              : current,
-          );
-        }
+        });
       });
   }
 
@@ -2615,7 +2669,7 @@ function App() {
               livePosition={livePosition}
               followLive={isLiveTracking && activeTool === "route"}
             />
-            <RiskZones zones={activeMapZones} onZoneClick={handleZoneSelect} />
+            <RiskZones zones={activeMapZones} onZoneClick={handleZoneSelect} rainfall={rainfall} showLow={activeTool === "planner"} />
             {activeTool === "flood" && highRiskDetected && safeGround && (
               <Marker position={[safeGround.lat, safeGround.lng]} icon={safeGroundIcon} title="Nearest high-ground safe zone">
                 <Popup><div className="safe-popup"><ShieldCheck size={17} /><span><strong>Nearest High-Ground Safe Zone</strong><small>{safeGround.name} · {safeGround.elevation_m} m elevation</small></span></div></Popup>

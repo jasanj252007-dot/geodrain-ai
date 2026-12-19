@@ -295,13 +295,76 @@ def search_locations(query):
     return unique[:12]
 
 
+def _format_nominatim_place(address, payload, lat, lng):
+    def pick(*keys):
+        for key in keys:
+            val = str(address.get(key) or "").strip()
+            if val:
+                return val
+        return ""
+
+    locality = pick(
+        "village",
+        "town",
+        "suburb",
+        "hamlet",
+        "neighbourhood",
+        "quarter",
+        "municipality",
+        "city_district",
+        "city",
+        "locality",
+        "isolated_dwelling",
+    )
+    road = pick("road", "pedestrian")
+    county = pick("county")
+    district = pick("state_district", "county", "city_district", "city") or "Tamil Nadu"
+    for suffix in (" district", " District"):
+        if district.endswith(suffix):
+            district = district[: -len(suffix)].strip()
+
+    skip_cf = {"india", "tamil nadu", "tamilnadu", "தமிழ்நாடு", "unknown"}
+    display_parts = []
+    for part in str(payload.get("display_name") or "").split(","):
+        cleaned = part.strip()
+        if not cleaned or cleaned.replace(" ", "").isdigit() or cleaned.casefold() in skip_cf:
+            continue
+        display_parts.append(cleaned)
+
+    is_generic = False
+    if locality:
+        name = f"{locality}, {district}" if district and district.casefold() != locality.casefold() else locality
+    elif county:
+        name = f"{county}, {district}" if district and district.casefold() != county.casefold() else county
+    elif road:
+        name = f"{road}, {district}" if district and district.casefold() != road.casefold() else road
+    elif display_parts:
+        first_part = display_parts[0]
+        second_part = display_parts[1] if len(display_parts) > 1 else ""
+        name = f"{first_part}, {second_part}" if second_part and second_part.casefold() != first_part.casefold() else first_part
+    else:
+        payload_name = str(payload.get("name") or "").strip()
+        if payload_name and payload_name.casefold() not in skip_cf:
+            name = payload_name
+        else:
+            nearest = min(
+                TAMIL_NADU_PRESETS,
+                key=lambda place: haversine_km((lat, lng), (place["lat"], place["lng"])),
+            )
+            name = f"Near {nearest['name']}"
+            district = nearest["district"]
+            is_generic = True
+
+    return name, district, is_generic
+
+
 def reverse_location(lat, lng):
     rev_key = (round(float(lat), 4), round(float(lng), 4))
     cached_rev, hit = _cache_get(_REVERSE_CACHE, rev_key, _REVERSE_CACHE_TTL)
     if hit:
         return dict(cached_rev)
     params = urllib.parse.urlencode(
-        {"lat": f"{lat:.6f}", "lon": f"{lng:.6f}", "format": "jsonv2", "addressdetails": 1}
+        {"lat": f"{lat:.6f}", "lon": f"{lng:.6f}", "format": "jsonv2", "addressdetails": 1, "zoom": 16}
     )
     try:
         _nominatim_gate()
@@ -312,7 +375,7 @@ def reverse_location(lat, lng):
         )
         address = payload.get("address", {})
         state = address.get("state", "")
-        if state and state.casefold() not in ("tamil nadu", "tamilnadu", "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u0ba8\u0bbe\u0b9f\u0bc1") and not (8.0 <= lat <= 13.7 and 76.2 <= lng <= 80.5):
+        if state and state.casefold() not in ("tamil nadu", "tamilnadu", "தமிழ்நாடு") and not (8.0 <= lat <= 13.7 and 76.2 <= lng <= 80.5):
             return {
                 "name": "Outside Tamil Nadu coverage",
                 "district": state or "Tamil Nadu",
@@ -320,24 +383,10 @@ def reverse_location(lat, lng):
                 "lng": lng,
                 "source": "OpenStreetMap Nominatim",
             }
-        name = (
-            address.get("road")
-            or address.get("pedestrian")
-            or address.get("neighbourhood")
-            or address.get("suburb")
-            or address.get("village")
-            or address.get("town")
-            or address.get("city")
-            or payload.get("name")
-            or (payload.get("display_name", "").split(",")[0].strip() if payload.get("display_name") else "")
-            or f"Near {min(TAMIL_NADU_PRESETS, key=lambda place: haversine_km((lat, lng), (place['lat'], place['lng'])))['name']}"
-        )
-        district = address.get("state_district") or address.get("county") or address.get("city_district") or "Tamil Nadu"
-        locality = address.get("village") or address.get("town") or address.get("city")
-        if locality and locality.casefold() != str(name).casefold():
-            name = f"{name}, {locality}"
+        name, district, is_generic = _format_nominatim_place(address, payload, lat, lng)
         result = {"name": name, "district": district, "lat": lat, "lng": lng, "source": "OpenStreetMap Nominatim"}
-        _cache_set(_REVERSE_CACHE, rev_key, result, max_size=300)
+        if not is_generic:
+            _cache_set(_REVERSE_CACHE, rev_key, result, max_size=300)
         return result
     except (OSError, ValueError, KeyError, TypeError):
         nearest = min(
@@ -351,7 +400,6 @@ def reverse_location(lat, lng):
             "lng": lng,
             "source": "nearest Tamil Nadu place fallback",
         }
-
 
 def get_elevations(points):
     if not points:
