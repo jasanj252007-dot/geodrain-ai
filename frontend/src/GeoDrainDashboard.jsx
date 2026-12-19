@@ -1144,6 +1144,12 @@ function App() {
   const [staffTickets, setStaffTickets] = useState([]);
   const [staffTicketBusyId, setStaffTicketBusyId] = useState("");
   const [staffWorkerDraft, setStaffWorkerDraft] = useState({});
+  const [staffNoteDraft, setStaffNoteDraft] = useState({});
+  const [staffMyTasksOnly, setStaffMyTasksOnly] = useState(false);
+  const [staffWorkerFilterName, setStaffWorkerFilterName] = useState("");
+  const [moreSubpage, setMoreSubpage] = useState(() =>
+    typeof window !== "undefined" && window.location.hash === "#staff" ? "staff" : ""
+  );
   const [liveFollowPaused, setLiveFollowPaused] = useState(false);
   const [liveRecenterTick, setLiveRecenterTick] = useState(0);
   const gpsWatchRef = useRef(null);
@@ -1357,6 +1363,29 @@ function App() {
   useEffect(() => {
     refreshReports();
   }, []);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      if (window.location.hash === "#staff") {
+        setActiveTool("more");
+        setMoreSubpage("staff");
+        setMobileDrawerOpen(true);
+      } else if (moreSubpage === "staff") {
+        setMoreSubpage("");
+      }
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [moreSubpage]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (activeTool === "more" && moreSubpage === "staff") {
+      if (window.location.hash !== "#staff") window.history.replaceState(null, "", "#staff");
+    } else if (window.location.hash === "#staff") {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  }, [activeTool, moreSubpage]);
 
   useEffect(() => {
     if (!staffToken || activeTool !== "more") return;
@@ -2092,6 +2121,7 @@ function App() {
     if (!staffToken) return;
     setStaffTicketBusyId(ticket.id);
     const workerName = staffWorkerDraft[ticket.id] ?? ticket.assigned_worker ?? "";
+    const workerNote = staffNoteDraft[ticket.id] ?? ticket.worker_note ?? "";
     try {
       const res = await fetch(`${API_BASE_URL}/api/staff/tickets/${encodeURIComponent(ticket.id)}`, {
         method: "PATCH",
@@ -2099,7 +2129,7 @@ function App() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${staffToken}`,
         },
-        body: JSON.stringify({ status: nextStatus, assigned_worker: workerName }),
+        body: JSON.stringify({ status: nextStatus, assigned_worker: workerName, worker_note: workerNote }),
       });
       if (!res.ok) throw new Error("Update failed");
       setReportRevision((n) => n + 1);
@@ -2137,6 +2167,42 @@ function App() {
     } finally {
       setCenterBusyId("");
     }
+  }
+
+  function openTicketRoute(ticket) {
+    if (livePosition) {
+      setRouteStart({
+        name: "My Live Location",
+        district: "Current position",
+        lat: livePosition.lat,
+        lng: livePosition.lng,
+      });
+    } else {
+      setRouteStart(selectedLocation);
+    }
+    setRouteEnd({
+      name: ticket.location_name || ticket.ticket_code,
+      district: ticket.issue_type || "Drain report",
+      lat: Number(ticket.lat),
+      lng: Number(ticket.lng),
+    });
+    setSelectedRouteIdx(0);
+    setMoreSubpage("");
+    setActiveTool("route");
+    setMobileDrawerOpen(true);
+  }
+
+  function exportStaffTicketsCsv(rows) {
+    const headers = ["ticket_code", "status", "issue_type", "severity", "location_name", "assigned_worker", "worker_note", "lat", "lng"];
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [headers.join(","), ...rows.map((r) => headers.map((h) => esc(r[h])).join(","))];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `geodrain-ward-tickets-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   function swapRouteEndpoints() {
@@ -3121,10 +3187,22 @@ function App() {
                 <div className="gd-more-item gd-more-disabled" aria-disabled="true">
                   <span className="gd-more-icon"><Lock size={18} /></span>
                   <span className="gd-more-copy"><strong>Manager &amp; Field Worker Login</strong><small>Staff portal (Manager / Worker)</small></span>
-                  <span className="gd-more-pill">Soon</span>
+                  <span className="gd-pill-badge gd-pill-active">{staffToken ? (staffRole === "manager" ? "Manager" : "Worker") : "Open"}</span>
                 </div>
               </div>
-              <div className="staff-portal-card">
+              {moreSubpage === "staff" ? (
+                <div className="staff-subpage-shell">
+                  <div className="staff-subpage-topbar">
+                    <button type="button" className="staff-back-btn" onClick={() => setMoreSubpage("")}>
+                      &larr; Back to More
+                    </button>
+                    {staffToken && (
+                      <button type="button" className="staff-export-btn" onClick={() => exportStaffTicketsCsv(staffTickets)}>
+                        Export CSV
+                      </button>
+                    )}
+                  </div>
+                  <div className="staff-portal-card">
                 <div className="staff-portal-head">
                   <strong>{staffToken ? `Staff Portal · ${staffRole === "manager" ? "Manager" : "Field Worker"}` : "Staff Portal Login"}</strong>
                   {staffToken && (
@@ -3140,11 +3218,23 @@ function App() {
                       value={staffPin}
                       onChange={(e) => setStaffPin(e.target.value)}
                     />
-                    <button type="submit" disabled={staffBusy}>{staffBusy ? "Signing in…" : "Sign in"}</button>
+                    <button type="submit" disabled={staffBusy}>{staffBusy ? "Signing in\u2026" : "Sign in"}</button>
                     {staffError && <small className="staff-err">{staffError}</small>}
                   </form>
                 ) : (
                   <div className="staff-tickets-wrap">
+                    <div className="staff-kpi-grid">
+                      <div><strong>{staffTickets.filter((x) => x.status === "REPORTED").length}</strong><span>New</span></div>
+                      <div><strong>{staffTickets.filter((x) => x.status === "WORKER_ASSIGNED").length}</strong><span>Assigned</span></div>
+                      <div><strong>{staffTickets.filter((x) => x.status === "CLEANING_IN_PROGRESS").length}</strong><span>Working</span></div>
+                      <div><strong>{staffTickets.filter((x) => x.status === "CLEARED").length}</strong><span>Cleared</span></div>
+                    </div>
+                    <div className="staff-subfilter-row">
+                      {staffRole === "worker" && (
+                        <button type="button" className={`staff-filter-chip ${staffMyTasksOnly ? "staff-filter-active" : ""}`} onClick={() => setStaffMyTasksOnly((v) => !v)}>My Tasks</button>
+                      )}
+                      <input type="text" className="staff-worker-search" placeholder="Filter by worker name..." value={staffWorkerFilterName} onChange={(e) => setStaffWorkerFilterName(e.target.value)} />
+                    </div>
                     <div className="staff-filter-row">
                       {["ALL", "REPORTED", "WORKER_ASSIGNED", "CLEANING_IN_PROGRESS", "CLEARED"].map((st) => (
                         <button
@@ -3161,18 +3251,29 @@ function App() {
                       <p className="staff-empty">No tickets for this filter.</p>
                     ) : (
                       <div className="staff-ticket-list">
-                        {staffTickets.slice(0, 12).map((t) => (
+                        {staffTickets.filter((t) => {
+                          const q = staffWorkerFilterName.trim().toLowerCase();
+                          if (q && !String(t.assigned_worker || "").toLowerCase().includes(q)) return false;
+                          if (staffMyTasksOnly && !String(t.assigned_worker || "").trim()) return false;
+                          return true;
+                        }).slice(0, 15).map((t) => (
                           <article key={t.id} className="staff-ticket-card">
                             <div className="staff-ticket-top">
                               <strong>{t.ticket_code}</strong>
                               <span>{t.status}</span>
                             </div>
-                            <small>{t.issue_type} · {t.location_name}</small>
+                            <small>{t.issue_type} \u00B7 {t.location_name}</small>
                             <input
                               type="text"
                               placeholder="Assign worker name"
                               value={staffWorkerDraft[t.id] ?? t.assigned_worker ?? ""}
                               onChange={(e) => setStaffWorkerDraft((d) => ({ ...d, [t.id]: e.target.value }))}
+                            />
+                            <input
+                              type="text"
+                              placeholder="Work note (e.g. Silt cleared)"
+                              value={staffNoteDraft[t.id] ?? t.worker_note ?? ""}
+                              onChange={(e) => setStaffNoteDraft((d) => ({ ...d, [t.id]: e.target.value }))}
                             />
                             <div className="staff-ticket-actions">
                               {["WORKER_ASSIGNED", "CLEANING_IN_PROGRESS", "CLEARED"].map((st) => (
@@ -3186,6 +3287,9 @@ function App() {
                                   {st === "WORKER_ASSIGNED" ? "Assign" : st === "CLEANING_IN_PROGRESS" ? "Start" : "Clear"}
                                 </button>
                               ))}
+                              <button type="button" className="staff-route-btn" onClick={() => openTicketRoute(t)}>
+                                Route
+                              </button>
                             </div>
                           </article>
                         ))}
@@ -3193,7 +3297,21 @@ function App() {
                     )}
                   </div>
                 )}
-              </div>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="staff-open-banner"
+                  onClick={() => setMoreSubpage("staff")}
+                >
+                  <div>
+                    <strong>Staff Portal &middot; {staffToken ? (staffRole === "manager" ? "Manager" : "Field Worker") : "Sign in"}</strong>
+                    <small>{staffToken ? "Open ward tickets, worker assignment & CSV export" : "Separate screen with Back & refresh support"}</small>
+                  </div>
+                  <span>Open &rarr;</span>
+                </button>
+              )}
               <div className="gd-more-stats"><Shield size={14} aria-hidden="true" /><span>{civicRank}</span><strong>{civicPoints} pts</strong></div>
               <p className="gd-more-note">Risk and elevation values are estimates.</p>
             </section>

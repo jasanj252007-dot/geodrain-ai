@@ -1121,19 +1121,35 @@ def _fetch_overpass_centers(lat, lng, radius_m, category):
 
     query = "[out:json][timeout:8];(" + "".join(clauses) + ");out center tags 120;"
     body = urllib.parse.urlencode({"data": query}).encode("utf-8")
-    overpass_url = globals().get("OVERPASS_URL", "https://overpass-api.de/api/interpreter")
-    req = urllib.request.Request(
-        overpass_url,
-        data=body,
-        headers={
-            "Content-Type": "application/x-www-form-urlencoded",
-            "User-Agent": "GeoDrainAI/1.0 (Tamil Nadu urban flood assistance)",
-        },
-        method="POST",
-    )
+    primary_url = globals().get("OVERPASS_URL", "https://overpass-api.de/api/interpreter")
+    mirrors = [primary_url]
+    backup_url = "https://overpass.kumi.systems/api/interpreter"
+    if backup_url not in mirrors:
+        mirrors.append(backup_url)
+
+    payload = None
+    last_err = None
+    for mirror_url in mirrors:
+        req = urllib.request.Request(
+            mirror_url,
+            data=body,
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "User-Agent": "GeoDrainAI/1.0 (Tamil Nadu urban flood assistance)",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            break
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            last_err = exc
+            continue
+
+    if payload is None:
+        raise last_err or OSError("Overpass unavailable")
     try:
-        with urllib.request.urlopen(req, timeout=11) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
         items = []
         seen = set()
         for element in payload.get("elements", []):
