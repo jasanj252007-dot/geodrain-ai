@@ -5086,3 +5086,119 @@ button {
 .route-map-legend .safe-route-key {
   border-top: 3px solid #0ea5e9;
 }
+
+
+/* === STEP 2.4: LIVE GPS TRIP, TOAST & SECONDARY SHARE === */
+.gps-message,
+.theme-light .gps-message,
+.theme-dark .gps-message {
+  position: fixed !important;
+  top: 12px !important;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+  z-index: 5000 !important;
+  max-width: calc(100vw - 24px) !important;
+  text-align: center !important;
+  border-radius: 999px !important;
+  padding: 8px 16px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+}
+
+.route-gps-btn {
+  color: #22c55e !important;
+}
+
+.live-trip-btn {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 10px;
+  border: 1px solid rgba(34, 197, 94, 0.55);
+  background: rgba(22, 163, 74, 0.18);
+  color: #bbf7d0;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.live-trip-btn.live-trip-active {
+  border-color: rgba(248, 113, 113, 0.65);
+  background: rgba(220, 38, 38, 0.2);
+  color: #fecaca;
+}
+.live-trip-bar {
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  color: #e2e8f0;
+}
+.live-trip-bar em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.live-hazard-clear { background: rgba(34, 197, 94, 0.16); color: #86efac; }
+.live-hazard-warn { background: rgba(239, 68, 68, 0.22); color: #fecaca; }
+
+.route-action-row .route-share-secondary,
+.theme-light .route-action-row .route-share-secondary,
+.theme-dark .route-action-row .route-share-secondary {
+  background: #0f172a !important;
+  border: 1px solid #475569 !important;
+  color: #e2e8f0 !important;
+}
+
+.water-avoided-badge.badge-wet {
+  background: rgba(245, 158, 11, 0.2) !important;
+  color: #fde68a !important;
+}
+
+.live-gps-dot-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 0;
+}
+.live-gps-core {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #2563eb;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 0 8px rgba(37, 99, 235, 0.7);
+  z-index: 2;
+}
+.live-gps-pulse {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(56, 189, 248, 0.45);
+  animation: gd-live-ping 1.8s ease-out infinite;
+}
+@keyframes gd-live-ping {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(1.65); opacity: 0; }
+}
+
+@media (max-width: 768px) {
+  .sidebar.mobile-live-trip-drawer.mobile-drawer-open {
+    max-height: 240px !important;
+  }
+}

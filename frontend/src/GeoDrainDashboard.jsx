@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import {
   Circle,
@@ -63,6 +63,7 @@ import {
   Car,
   ExternalLink,
   Footprints,
+  Square,
   WifiOff,
 } from "lucide-react";
 import markerIconUrl from "leaflet/dist/images/marker-icon.png";
@@ -265,6 +266,12 @@ const clearedReportIcon = L.divIcon({
   iconSize: [30, 30],
   iconAnchor: [15, 15],
 });
+const liveLocationIcon = L.divIcon({
+  className: "live-gps-dot-icon",
+  html: '<span class="live-gps-pulse"></span><span class="live-gps-core"></span>',
+  iconSize: [24, 24],
+  iconAnchor: [12, 12],
+});
 
 async function createPhotoThumbnail(file) {
   const image = await createImageBitmap(file);
@@ -461,21 +468,27 @@ function RouteProfileChart({ normalRoute, safeRoute }) {
   const safeElevPath = svgLine(safeElev, width, topHeight, padding, elevationMin, elevationMax);
   const normalDepthPath = svgLine(normalDepth, width, topHeight, padding, 0, depthMax);
   const safeDepthPath = svgLine(safeDepth, width, topHeight, padding, 0, depthMax);
+  const avoided = (safeRoute?.water_depth_saved_cm || 0) > 0 || (safeRoute?.reports_avoided || 0) > 0;
+  const hasWater = (safeRoute?.max_water_depth_cm || 0) >= 1;
+  const badgeText = avoided ? "Waterlogging avoided" : hasWater ? `Peak ${safeRoute.max_water_depth_cm} cm` : "Dry route";
 
   return (
     <div className="analytics-chart-card route-profile-card">
-      <div className="analytics-chart-heading"><span><Route size={15} />Route Elevation &amp; Water Depth Profile</span><strong className="water-avoided-badge"><ShieldCheck size={12} />Waterlogging avoided</strong></div>
-      <svg className="route-profile-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Normal and safe route elevation and water depth comparison">
-        <text x="3" y="17" className="chart-axis-label">Elevation</text>
+      <div className="analytics-chart-heading">
+        <span><Route size={15} />Elevation &amp; Water Depth</span>
+        <strong className={`water-avoided-badge ${hasWater && !avoided ? "badge-wet" : ""}`}><ShieldCheck size={12} />{badgeText}</strong>
+      </div>
+      <svg className="route-profile-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Route elevation and water depth comparison">
+        <text x="3" y="17" className="chart-axis-label">Elevation ({Math.round(elevationMin)}–{Math.round(elevationMax)} m)</text>
         <line x1={padding} y1="25" x2={width - padding} y2="25" className="chart-gridline" />
         <g transform="translate(0 5)"><path d={normalElevPath} className="route-normal-chart-line" /><path d={safeElevPath} className="route-safe-chart-line" /></g>
-        <text x="3" y="112" className="chart-axis-label">Water depth</text>
+        <text x="3" y="112" className="chart-axis-label">Water depth (max {Math.max(...safeDepth, 0).toFixed(1)} cm)</text>
         <line x1={padding} y1="120" x2={width - padding} y2="120" className="chart-gridline" />
         <g transform="translate(0 100)"><path d={normalDepthPath} className="route-normal-chart-line" /><path d={safeDepthPath} className="route-safe-chart-line" /></g>
         <text x={padding} y="194" className="chart-axis-label">Start</text>
         <text x={width - padding} y="194" textAnchor="end" className="chart-axis-label">Destination</text>
       </svg>
-      <div className="chart-legend"><span><i className="normal-route-key" />Normal route</span><span><i className="safe-route-key" />GeoDrain Safe Route</span></div>
+      <div className="chart-legend"><span><i className="normal-route-key" />Direct route</span><span><i className="safe-route-key" />Selected route</span></div>
     </div>
   );
 }
@@ -778,12 +791,20 @@ function LocationSearch({ id, value, onSelect, placeholder, label }) {
   );
 }
 
-function MapBehavior({ location, scanEnabled, pickMode, onScan, onPick, onTap, routeCoordinates, panelOpen, mobileDrawerOpen, flyRequest }) {
+function MapBehavior({ location, scanEnabled, pickMode, onScan, onPick, onTap, routeCoordinates, panelOpen, mobileDrawerOpen, flyRequest, livePosition = null, followLive = false }) {
   const map = useMap();
 
   useEffect(() => {
-    map.flyTo([location.lat, location.lng], 15, { duration: 0.6 });
-  }, [map, location.lat, location.lng]);
+    if (!followLive) {
+      map.flyTo([location.lat, location.lng], 15, { duration: 0.6 });
+    }
+  }, [map, location.lat, location.lng, followLive]);
+
+  useEffect(() => {
+    if (followLive && livePosition) {
+      map.flyTo([livePosition.lat, livePosition.lng], Math.max(map.getZoom(), 16), { duration: 0.5 });
+    }
+  }, [map, followLive, livePosition]);
 
   useEffect(() => {
     if (flyRequest > 0) {
@@ -809,7 +830,7 @@ function MapBehavior({ location, scanEnabled, pickMode, onScan, onPick, onTap, r
   }, [map, panelOpen, mobileDrawerOpen]);
 
   useEffect(() => {
-    if (routeCoordinates.length > 1) {
+    if (routeCoordinates.length > 1 && !followLive) {
       map.fitBounds(routeCoordinates, { padding: [68, 68], maxZoom: 14, animate: true });
     }
   }, [map, routeCoordinates]);
@@ -1030,6 +1051,9 @@ function App() {
   const [routeStatus, setRouteStatus] = useState("idle");
   const [selectedRouteIdx, setSelectedRouteIdx] = useState(0);
   const [travelMode, setTravelMode] = useState("car");
+  const [livePosition, setLivePosition] = useState(null);
+  const [isLiveTracking, setIsLiveTracking] = useState(false);
+  const gpsWatchRef = useRef(null);
   const [reportTab, setReportTab] = useState("citizen");
   const [reportLocation, setReportLocation] = useState(DEFAULT_LOCATION);
   const [reportIssue, setReportIssue] = useState(ISSUE_TYPES[0]);
@@ -1241,6 +1265,20 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (!gpsMessage) return undefined;
+    const ms = gpsStatus === "error" ? 4500 : 2800;
+    const timer = window.setTimeout(() => setGpsMessage(""), ms);
+    return () => window.clearTimeout(timer);
+  }, [gpsMessage, gpsStatus]);
+
+  useEffect(() => () => {
+    if (gpsWatchRef.current != null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(gpsWatchRef.current);
+      gpsWatchRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
     document.documentElement.lang = language;
     window.localStorage.setItem("geodrain-language", language);
   }, [language]);
@@ -1293,7 +1331,7 @@ function App() {
       })
       .then((result) => {
         const resolved = {
-          name: result.name || "Tamil Nadu location",
+          name: (!result.name || result.name === "Tamil Nadu location") ? ((result.district && result.district !== "Tamil Nadu") ? result.district : "My Location") : result.name,
           district: result.district || "Tamil Nadu",
           lat: point.lat,
           lng: point.lng,
@@ -1555,20 +1593,33 @@ function App() {
           setGpsMessage("Current map coverage is focused on Tamil Nadu.");
           return;
         }
+        setLivePosition({
+          lat: coords.latitude,
+          lng: coords.longitude,
+          accuracy: Math.max(15, Math.min(250, Math.round(coords.accuracy || 25))),
+        });
         const location = {
-          name: "Finding nearby place…",
+          name: saveAs === "routeStart" ? "My Live Location" : "Finding nearby place…",
           district: "Current position",
           lat: coords.latitude,
           lng: coords.longitude,
         };
-        selectLocation(location, false, false);
-        if (saveAs) {
-          setSavedPlaces((current) => ({ ...current, [saveAs]: location }));
-          setEditingCommutePlace("");
+        if (saveAs === "routeStart") {
+          setRouteStart(location);
+          setSelectedRouteIdx(0);
+          setPickMode(null);
+          setGpsStatus("ready");
+          setGpsMessage("Start set to your live location.");
+        } else {
+          selectLocation(location, false, false);
+          if (saveAs) {
+            setSavedPlaces((current) => ({ ...current, [saveAs]: location }));
+            setEditingCommutePlace("");
+          }
+          setGpsStatus("ready");
+          setGpsMessage("Map centered on your location.");
         }
         resolvePlaceName({ lat: coords.latitude, lng: coords.longitude });
-        setGpsStatus("ready");
-        setGpsMessage("Map centered on your location.");
       },
       (error) => {
         setGpsStatus("error");
@@ -1581,6 +1632,73 @@ function App() {
         );
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+    );
+  }
+
+  function stopLiveTracking() {
+    if (gpsWatchRef.current != null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(gpsWatchRef.current);
+      gpsWatchRef.current = null;
+    }
+    setIsLiveTracking(false);
+  }
+
+  function toggleLiveTracking() {
+    if (isLiveTracking) {
+      stopLiveTracking();
+      setGpsStatus("ready");
+      setGpsMessage("Live tracking stopped.");
+      return;
+    }
+    if (!navigator.geolocation) {
+      setGpsStatus("error");
+      setGpsMessage("Location is not available in this browser.");
+      return;
+    }
+    let setInitialOrigin = false;
+    setGpsStatus("loading");
+    setIsLiveTracking(true);
+    setActiveTool("route");
+    setPickMode(null);
+    setMobileDrawerOpen(true);
+    gpsWatchRef.current = navigator.geolocation.watchPosition(
+      ({ coords }) => {
+        if (coords.latitude < 8 || coords.latitude > 14 || coords.longitude < 76 || coords.longitude > 81.5) {
+          stopLiveTracking();
+          setGpsStatus("error");
+          setGpsMessage("Current map coverage is focused on Tamil Nadu.");
+          return;
+        }
+        const pt = {
+          lat: coords.latitude,
+          lng: coords.longitude,
+          accuracy: Math.max(15, Math.min(250, Math.round(coords.accuracy || 25))),
+        };
+        setLivePosition(pt);
+        setGpsStatus("ready");
+        if (!setInitialOrigin) {
+          setInitialOrigin = true;
+          setRouteStart({
+            name: "My Live Location",
+            district: "Current position",
+            lat: pt.lat,
+            lng: pt.lng,
+          });
+          setSelectedRouteIdx(0);
+          resolvePlaceName({ lat: pt.lat, lng: pt.lng });
+          setGpsMessage("Live tracking started.");
+        }
+      },
+      (error) => {
+        stopLiveTracking();
+        setGpsStatus("error");
+        setGpsMessage(
+          error.code === error.PERMISSION_DENIED
+            ? "Allow location permission to start live tracking."
+            : "Could not read live GPS signal. Try again.",
+        );
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 4000 },
     );
   }
 
@@ -1850,7 +1968,18 @@ function App() {
   const routeReports = Array.isArray(activeRoute?.route_reports) ? activeRoute.route_reports : [];
   const rainTrend = getNextHoursTrend(weather?.hourly_forecast, 6);
   const currentTravelMode = TRAVEL_MODES.find((m) => m.id === travelMode) || TRAVEL_MODES[0];
-  const gmapsRouteUrl = routeStart && routeEnd ? buildGoogleMapsUrl(routeStart, routeEnd, travelMode) : "";
+  const gmapsRouteUrl = routeStart && routeEnd ? buildGoogleMapsUrl(livePosition || routeStart, routeEnd, travelMode) : "";
+  const liveRemainingKm = livePosition && routeEnd ? Number((distanceMeters(livePosition, routeEnd) / 1000).toFixed(2)) : null;
+  const liveEtaMin = liveRemainingKm != null
+    ? Math.max(1, Math.round((liveRemainingKm / (travelMode === "walk" ? 4.5 : travelMode === "bike" ? 28 : 35)) * 60))
+    : null;
+  const nearbyLiveHazard = livePosition
+    ? reports
+        .filter((rep) => rep.status !== "CLEARED")
+        .map((rep) => ({ ...rep, distM: Math.round(distanceMeters(livePosition, { lat: Number(rep.lat), lng: Number(rep.lng) })) }))
+        .filter((rep) => rep.distM <= 300)
+        .sort((a, b) => a.distM - b.distM)[0] || null
+    : null;
   const activeToolConfig = tools.find((tool) => tool.id === activeTool);
   const activeMapZones = activeTool === "planner" ? plannerData?.zones || [] : zones;
   const plannerBaseline = plannerData?.baseline_summary;
@@ -2047,10 +2176,10 @@ function App() {
             );
           })}
         </nav>
-        <aside className={`sidebar ${panelOpen ? "desktop-panel-open" : "desktop-panel-closed"} ${mobileDrawerOpen ? "mobile-drawer-open" : "mobile-drawer-collapsed"}`} aria-label="Active tool panel">
+        <aside className={`sidebar ${panelOpen ? "desktop-panel-open" : "desktop-panel-closed"} ${mobileDrawerOpen ? "mobile-drawer-open" : "mobile-drawer-collapsed"} ${isLiveTracking && activeTool === "route" ? "mobile-live-trip-drawer" : ""}`} aria-label="Active tool panel">
           <div className="mobile-drawer-head">
             <span><strong>{selectedLocation.name}</strong><small>{prediction ? `${summary?.high_risk_count || 0} high-risk zones · ${rainfall} mm` : "City resilience controls"}</small></span>
-            <button type="button" aria-label={mobileDrawerOpen ? "Collapse control drawer" : "Expand control drawer"} onClick={() => { if (mobileDrawerOpen) { setMobileDrawerOpen(false); setActiveTool("flood"); } else { setMobileDrawerOpen(true); } }}>{mobileDrawerOpen ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</button>
+            <button type="button" aria-label={mobileDrawerOpen ? "Collapse control drawer" : "Expand control drawer"} onClick={() => { if (mobileDrawerOpen) { stopLiveTracking(); setMobileDrawerOpen(false); setActiveTool("flood"); } else { setMobileDrawerOpen(true); } }}>{mobileDrawerOpen ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</button>
           </div>
           <div className="active-panel-header">
             <span><small>{selectedLocation.district || "Tamil Nadu"} · Tamil Nadu</small><strong>{activeTool === "flood" ? uiText.toolFlood : activeTool === "route" ? uiText.toolRoute : activeTool === "food" ? uiText.toolFood : activeTool === "report" ? uiText.toolReport : activeTool === "more" ? uiText.toolMore : uiText.toolPlanner}</strong></span>
@@ -2149,6 +2278,9 @@ function App() {
               <div className="route-search-row">
                 <span className="route-stop-dot route-stop-a">A</span>
                 <LocationSearch id="route-start-search" value={routeStart} onSelect={setRouteStart} placeholder="Search start location" label="Route start location" />
+                <button className="pick-map-icon-btn route-gps-btn" type="button" aria-label="Use my live location as start" title="Use my live location" onClick={() => useMyGps("routeStart")} disabled={gpsStatus === "loading"}>
+                  {gpsStatus === "loading" ? <LoaderCircle size={16} className="loading-icon" /> : <LocateFixed size={16} />}
+                </button>
                 <button className={`pick-map-icon-btn ${pickMode === "start" ? "pick-map-active" : ""}`} type="button" aria-label="Pick start on map" title="Pick start on map" onClick={() => { setPickMode(pickMode === "start" ? null : "start"); setScanEnabled(false); }}><MapPinned size={16} /></button>
               </div>
               <div className="route-search-row">
@@ -2236,12 +2368,26 @@ function App() {
                         </div>
                       </div>
                     )}
+                    <button className={`live-trip-btn ${isLiveTracking ? "live-trip-active" : ""}`} type="button" onClick={toggleLiveTracking}>
+                      {isLiveTracking ? <Square size={14} aria-hidden="true" /> : <LocateFixed size={14} aria-hidden="true" />}
+                      <span>{isLiveTracking ? "Stop Live Trip" : "Start Live Trip (From GPS)"}</span>
+                    </button>
+                    {isLiveTracking && livePosition && (
+                      <div className="live-trip-bar" role="status">
+                        <span><strong>~{liveRemainingKm} km</strong> left · ~{liveEtaMin} min</span>
+                        {nearbyLiveHazard ? (
+                          <em className="live-hazard-warn">{nearbyLiveHazard.issue_type} {nearbyLiveHazard.distM}m ahead</em>
+                        ) : (
+                          <em className="live-hazard-clear">No reports within 300m</em>
+                        )}
+                      </div>
+                    )}
                     <div className="route-action-row">
                       <a className="route-gmaps-btn" href={gmapsRouteUrl} target="_blank" rel="noopener noreferrer">
                         <ExternalLink size={14} aria-hidden="true" />
                         <span>Google Maps</span>
                       </a>
-                      <button className="route-share-alert-button" type="button" onClick={() => shareAlert(routeEnd, { safe_route: activeRoute })}>
+                      <button className="route-share-alert-button route-share-secondary" type="button" onClick={() => shareAlert(routeEnd, { safe_route: activeRoute })}>
                         <Share2 size={14} aria-hidden="true" />
                         <span>Share</span>
                       </button>
@@ -2466,6 +2612,8 @@ function App() {
               panelOpen={panelOpen}
               mobileDrawerOpen={mobileDrawerOpen}
               flyRequest={flyRequest}
+              livePosition={livePosition}
+              followLive={isLiveTracking && activeTool === "route"}
             />
             <RiskZones zones={activeMapZones} onZoneClick={handleZoneSelect} />
             {activeTool === "flood" && highRiskDetected && safeGround && (
@@ -2519,6 +2667,19 @@ function App() {
               </>
             )}
             <DrainReportMarkers reports={reports} />
+            {livePosition && (
+              <>
+                <Circle
+                  center={[livePosition.lat, livePosition.lng]}
+                  radius={livePosition.accuracy || 30}
+                  interactive={false}
+                  pathOptions={{ color: "#38bdf8", fillColor: "#38bdf8", fillOpacity: 0.14, weight: 1.5 }}
+                />
+                <Marker position={[livePosition.lat, livePosition.lng]} icon={liveLocationIcon}>
+                  <Popup>Your live location</Popup>
+                </Marker>
+              </>
+            )}
             {demoMode && activeTool === "flood" && selectedLocation.name === DEFAULT_LOCATION.name && (
               <Marker position={DEFAULT_MAP_CENTER}><Popup>GeoDrain AI Demo Zone: Chennai, Tamil Nadu</Popup></Marker>
             )}
