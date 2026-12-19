@@ -18,6 +18,7 @@ from app.database import (
     update_report,
     update_safe_center_by_id,
     upsert_osm_center_status,
+    verify_safe_center,
 )
 from app.services import (
     find_safe_centers,
@@ -517,3 +518,125 @@ def patch_safe_center(center_id: str, payload: dict[str, object]) -> dict[str, o
     if updated is None:
         raise HTTPException(status_code=404, detail="Center not found.")
     return updated
+
+
+
+# --- Step 4.1: Staff (Manager / Field Worker) Auth & Ward Ticket Endpoints ---
+import base64 as _b64
+import hashlib as _hashlib
+import hmac as _hmac
+import json as _json
+import os as _os
+import time as _time
+from fastapi import Header as _Header
+
+_STAFF_SECRET = _os.getenv("STAFF_TOKEN_SECRET", "geodrain-local-staff-secret-2026").encode("utf-8")
+_MANAGER_PIN = _os.getenv("MANAGER_PIN", "2026")
+_WORKER_PIN = _os.getenv("WORKER_PIN", "1234")
+_STAFF_TOKEN_TTL = 86400 * 7
+
+
+def _sign_staff_token(role: str) -> str:
+    payload = _json.dumps({"role": role, "exp": int(_time.time()) + _STAFF_TOKEN_TTL}, separators=(",", ":")).encode("utf-8")
+    body = _b64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+    sig = _hmac.new(_STAFF_SECRET, body.encode("ascii"), _hashlib.sha256).hexdigest()
+    return f"{body}.{sig}"
+
+
+def _verify_staff_token(authorization: str | None) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Staff sign-in required.")
+    token = authorization[7:].strip()
+    parts = token.split(".")
+    if len(parts) != 2:
+        raise HTTPException(status_code=401, detail="Invalid staff token.")
+    body, sig = parts
+    expected = _hmac.new(_STAFF_SECRET, body.encode("ascii"), _hashlib.sha256).hexdigest()
+    if not _hmac.compare_digest(sig, expected):
+        raise HTTPException(status_code=401, detail="Invalid staff token.")
+    padded = body + "=" * (-len(body) % 4)
+    try:
+        data = _json.loads(_b64.urlsafe_b64decode(padded).decode("utf-8"))
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid staff token.")
+    if int(data.get("exp", 0)) < int(_time.time()):
+        raise HTTPException(status_code=401, detail="Session expired. Sign in again.")
+    role = data.get("role")
+    if role not in ("manager", "worker"):
+        raise HTTPException(status_code=403, detail="Unauthorized staff role.")
+    return role
+
+
+@app.post("/api/staff/login")
+def staff_login(payload: dict[str, object]) -> dict[str, object]:
+    pin = str(payload.get("pin") or "").strip()
+    if not pin:
+        raise HTTPException(status_code=422, detail="Enter staff PIN.")
+    if _hmac.compare_digest(pin, _MANAGER_PIN):
+        role = "manager"
+    elif _hmac.compare_digest(pin, _WORKER_PIN):
+        role = "worker"
+    else:
+        raise HTTPException(status_code=401, detail="Incorrect staff PIN.")
+    return {"token": _sign_staff_token(role), "role": role, "expires_in": _STAFF_TOKEN_TTL}
+
+
+@app.get("/api/staff/tickets")
+def staff_list_tickets(
+    status: str = Query(default="ALL"),
+    authorization: str | None = _Header(default=None),
+) -> dict[str, object]:
+    role = _verify_staff_token(authorization)
+    all_reports = list_reports()
+    if status != "ALL" and status in REPORT_STATUSES:
+        filtered = [r for r in all_reports if r.get("status") == status]
+    else:
+        filtered = all_reports
+    return {"role": role, "reports": filtered, "summary": report_summary()}
+
+
+@app.patch("/api/staff/tickets/{report_id}")
+def staff_update_ticket(
+    report_id: str,
+    payload: dict[str, object],
+    authorization: str | None = _Header(default=None),
+) -> dict[str, object]:
+    role = _verify_staff_token(authorization)
+    status = payload.get("status")
+    assigned_worker = payload.get("assigned_worker")
+    worker_note = payload.get("worker_note")
+
+    if status is not None and status not in REPORT_STATUSES:
+        raise HTTPException(status_code=422, detail="Invalid ticket status.")
+    if assigned_worker is not None and (not isinstance(assigned_worker, str) or len(assigned_worker) > 80):
+        raise HTTPException(status_code=422, detail="Assigned worker name is too long.")
+    if worker_note is not None and (not isinstance(worker_note, str) or len(worker_note) > 300):
+        raise HTTPException(status_code=422, detail="Worker note must be 300 chars or fewer.")
+
+    existing = get_report(report_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Ticket not found.")
+
+    updated = update_report(
+        report_id,
+        status=status if status is not None else existing.get("status"),
+        assigned_worker=assigned_worker.strip() if isinstance(assigned_worker, str) else existing.get("assigned_worker", ""),
+        worker_note=worker_note.strip() if isinstance(worker_note, str) else existing.get("worker_note", ""),
+    )
+    return {"role": role, "report": updated}
+
+
+@app.patch("/api/staff/centers/{center_id}/verify")
+def staff_verify_center(
+    center_id: str,
+    payload: dict[str, object],
+    authorization: str | None = _Header(default=None),
+) -> dict[str, object]:
+    role = _verify_staff_token(authorization)
+    if role != "manager":
+        raise HTTPException(status_code=403, detail="Only managers can verify safe centers.")
+    verified = bool(payload.get("verified", True))
+    updated = verify_safe_center(center_id, verified=verified)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Center not found.")
+    return {"role": role, "center": updated}

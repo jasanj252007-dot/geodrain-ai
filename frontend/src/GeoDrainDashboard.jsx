@@ -1131,6 +1131,19 @@ function App() {
   const [showAddCenter, setShowAddCenter] = useState(false);
   const [newCenter, setNewCenter] = useState({ name: "", category: "food", phone: "", address: "", notes: "" });
   const [addCenterStatus, setAddCenterStatus] = useState("");
+  const [staffToken, setStaffToken] = useState(() => {
+    try { return window.localStorage.getItem("geodrain-staff-token") || ""; } catch { return ""; }
+  });
+  const [staffRole, setStaffRole] = useState(() => {
+    try { return window.localStorage.getItem("geodrain-staff-role") || ""; } catch { return ""; }
+  });
+  const [staffPin, setStaffPin] = useState("");
+  const [staffError, setStaffError] = useState("");
+  const [staffBusy, setStaffBusy] = useState(false);
+  const [staffFilter, setStaffFilter] = useState("ALL");
+  const [staffTickets, setStaffTickets] = useState([]);
+  const [staffTicketBusyId, setStaffTicketBusyId] = useState("");
+  const [staffWorkerDraft, setStaffWorkerDraft] = useState({});
   const [liveFollowPaused, setLiveFollowPaused] = useState(false);
   const [liveRecenterTick, setLiveRecenterTick] = useState(0);
   const gpsWatchRef = useRef(null);
@@ -1344,6 +1357,11 @@ function App() {
   useEffect(() => {
     refreshReports();
   }, []);
+
+  useEffect(() => {
+    if (!staffToken || activeTool !== "more") return;
+    fetchStaffTickets(staffFilter, staffToken);
+  }, [activeTool, staffToken, staffFilter, reportRevision]);
 
   useEffect(() => {
     if (activeTool !== "food") return undefined;
@@ -1998,6 +2016,127 @@ function App() {
     setSelectedRouteIdx(0);
     setActiveTool("route");
     setMobileDrawerOpen(true);
+  }
+
+  async function fetchStaffTickets(filter = staffFilter, token = staffToken) {
+    if (!token) return;
+    try {
+      const params = new URLSearchParams({ status: filter });
+      const res = await fetch(`${API_BASE_URL}/api/staff/tickets?${params}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401 || res.status === 403) {
+        staffLogout();
+        return;
+      }
+      if (!res.ok) return;
+      const data = await res.json();
+      setStaffTickets(Array.isArray(data.reports) ? data.reports : []);
+    } catch {
+      // keep existing list
+    }
+  }
+
+  async function staffLoginSubmit(event) {
+    event.preventDefault();
+    if (!staffPin.trim()) {
+      setStaffError("Enter staff PIN.");
+      return;
+    }
+    setStaffBusy(true);
+    setStaffError("");
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/staff/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: staffPin.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setStaffError(data.detail || "Incorrect PIN.");
+        return;
+      }
+      setStaffToken(data.token);
+      setStaffRole(data.role);
+      setStaffPin("");
+      try {
+        window.localStorage.setItem("geodrain-staff-token", data.token);
+        window.localStorage.setItem("geodrain-staff-role", data.role);
+      } catch {
+        // ignore storage errors
+      }
+      setGpsStatus("ready");
+      setGpsMessage(`Signed in as ${data.role}.`);
+      fetchStaffTickets(staffFilter, data.token);
+    } catch {
+      setStaffError("Could not reach server. Try again.");
+    } finally {
+      setStaffBusy(false);
+    }
+  }
+
+  function staffLogout() {
+    setStaffToken("");
+    setStaffRole("");
+    setStaffTickets([]);
+    setStaffError("");
+    try {
+      window.localStorage.removeItem("geodrain-staff-token");
+      window.localStorage.removeItem("geodrain-staff-role");
+    } catch {
+      // ignore
+    }
+  }
+
+  async function updateStaffTicket(ticket, nextStatus) {
+    if (!staffToken) return;
+    setStaffTicketBusyId(ticket.id);
+    const workerName = staffWorkerDraft[ticket.id] ?? ticket.assigned_worker ?? "";
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/staff/tickets/${encodeURIComponent(ticket.id)}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${staffToken}`,
+        },
+        body: JSON.stringify({ status: nextStatus, assigned_worker: workerName }),
+      });
+      if (!res.ok) throw new Error("Update failed");
+      setReportRevision((n) => n + 1);
+      refreshReports();
+      fetchStaffTickets(staffFilter, staffToken);
+      setGpsStatus("ready");
+      setGpsMessage(`Updated ${ticket.ticket_code} to ${nextStatus}.`);
+    } catch {
+      setGpsStatus("error");
+      setGpsMessage("Could not update ticket.");
+    } finally {
+      setStaffTicketBusyId("");
+    }
+  }
+
+  async function toggleVerifyCenter(center) {
+    if (!staffToken || staffRole !== "manager" || !center.db_id) return;
+    setCenterBusyId(center.id);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/staff/centers/${encodeURIComponent(center.db_id)}/verify`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${staffToken}`,
+        },
+        body: JSON.stringify({ verified: !center.verified }),
+      });
+      if (!res.ok) throw new Error("Verify failed");
+      setCenterRevision((n) => n + 1);
+      setGpsStatus("ready");
+      setGpsMessage(!center.verified ? `Verified ${center.name}.` : `Unverified ${center.name}.`);
+    } catch {
+      setGpsStatus("error");
+      setGpsMessage("Could not verify center.");
+    } finally {
+      setCenterBusyId("");
+    }
   }
 
   function swapRouteEndpoints() {
@@ -2918,6 +3057,16 @@ function App() {
                           <Navigation size={13} />Route
                         </button>
                       </div>
+                      {staffRole === "manager" && center.db_id && (
+                        <button
+                          type="button"
+                          disabled={centerBusyId === center.id}
+                          className={`center-verify-btn ${center.verified ? "is-verified" : ""}`}
+                          onClick={() => toggleVerifyCenter(center)}
+                        >
+                          <ShieldCheck size={13} />{center.verified ? "Verified Center" : "Mark Verified"}
+                        </button>
+                      )}
                       <div className="center-status-row" role="group" aria-label={`Update status for ${center.name}`}>
                         {["OPEN", "LIMITED", "CLOSED"].map((st) => (
                           <button
@@ -2971,9 +3120,79 @@ function App() {
                 </button>
                 <div className="gd-more-item gd-more-disabled" aria-disabled="true">
                   <span className="gd-more-icon"><Lock size={18} /></span>
-                  <span className="gd-more-copy"><strong>Manager &amp; Field Worker Login</strong><small>Staff portal — coming soon</small></span>
+                  <span className="gd-more-copy"><strong>Manager &amp; Field Worker Login</strong><small>Staff portal (Manager / Worker)</small></span>
                   <span className="gd-more-pill">Soon</span>
                 </div>
+              </div>
+              <div className="staff-portal-card">
+                <div className="staff-portal-head">
+                  <strong>{staffToken ? `Staff Portal · ${staffRole === "manager" ? "Manager" : "Field Worker"}` : "Staff Portal Login"}</strong>
+                  {staffToken && (
+                    <button type="button" className="staff-logout-btn" onClick={staffLogout}>Sign out</button>
+                  )}
+                </div>
+                {!staffToken ? (
+                  <form className="staff-login-form" onSubmit={staffLoginSubmit}>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      placeholder="Enter staff PIN"
+                      value={staffPin}
+                      onChange={(e) => setStaffPin(e.target.value)}
+                    />
+                    <button type="submit" disabled={staffBusy}>{staffBusy ? "Signing in…" : "Sign in"}</button>
+                    {staffError && <small className="staff-err">{staffError}</small>}
+                  </form>
+                ) : (
+                  <div className="staff-tickets-wrap">
+                    <div className="staff-filter-row">
+                      {["ALL", "REPORTED", "WORKER_ASSIGNED", "CLEANING_IN_PROGRESS", "CLEARED"].map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          className={`staff-filter-chip ${staffFilter === st ? "staff-filter-active" : ""}`}
+                          onClick={() => setStaffFilter(st)}
+                        >
+                          {st === "ALL" ? "All" : st === "REPORTED" ? "New" : st === "WORKER_ASSIGNED" ? "Assigned" : st === "CLEANING_IN_PROGRESS" ? "Working" : "Cleared"}
+                        </button>
+                      ))}
+                    </div>
+                    {staffTickets.length === 0 ? (
+                      <p className="staff-empty">No tickets for this filter.</p>
+                    ) : (
+                      <div className="staff-ticket-list">
+                        {staffTickets.slice(0, 12).map((t) => (
+                          <article key={t.id} className="staff-ticket-card">
+                            <div className="staff-ticket-top">
+                              <strong>{t.ticket_code}</strong>
+                              <span>{t.status}</span>
+                            </div>
+                            <small>{t.issue_type} · {t.location_name}</small>
+                            <input
+                              type="text"
+                              placeholder="Assign worker name"
+                              value={staffWorkerDraft[t.id] ?? t.assigned_worker ?? ""}
+                              onChange={(e) => setStaffWorkerDraft((d) => ({ ...d, [t.id]: e.target.value }))}
+                            />
+                            <div className="staff-ticket-actions">
+                              {["WORKER_ASSIGNED", "CLEANING_IN_PROGRESS", "CLEARED"].map((st) => (
+                                <button
+                                  key={st}
+                                  type="button"
+                                  disabled={staffTicketBusyId === t.id}
+                                  className={t.status === st ? "staff-st-active" : ""}
+                                  onClick={() => updateStaffTicket(t, st)}
+                                >
+                                  {st === "WORKER_ASSIGNED" ? "Assign" : st === "CLEANING_IN_PROGRESS" ? "Start" : "Clear"}
+                                </button>
+                              ))}
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               <div className="gd-more-stats"><Shield size={14} aria-hidden="true" /><span>{civicRank}</span><strong>{civicPoints} pts</strong></div>
               <p className="gd-more-note">Risk and elevation values are estimates.</p>
