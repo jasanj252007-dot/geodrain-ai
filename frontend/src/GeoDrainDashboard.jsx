@@ -45,6 +45,18 @@ import {
   Sun,
   Thermometer,
   Waves,
+  ArrowLeft,
+  Camera,
+  CircleAlert,
+  Globe,
+  GraduationCap,
+  House,
+  Lock,
+  Map as MapIcon,
+  Menu,
+  RefreshCw,
+  Shield,
+  Utensils,
   X,
   WifiOff,
 } from "lucide-react";
@@ -157,10 +169,17 @@ const UI_TEXT = {
     toolPlanner: "City Planner Mode",
     checkWeather: "Check Live Weather",
     checkingWeather: "Checking weather...",
-    liveRain: "Live Rain",
-    floodProne: "Flood-Prone Areas",
-    lowestGround: "Lowest Ground",
-    drainStatus: "Drain Status",
+    liveRain: "Rain",
+    floodProne: "High Risk",
+    lowestGround: "Lowest",
+    drainStatus: "Drainage",
+    navMap: "Map",
+    navRoute: "Route",
+    navFood: "Food",
+    navReport: "Report",
+    navMore: "More",
+    toolFood: "Safe Centers & Food",
+    toolMore: "Settings & Tools",
   },
   ta: {
     home: "வீடு",
@@ -180,10 +199,17 @@ const UI_TEXT = {
     toolPlanner: "நகர திட்டமிடல்",
     checkWeather: "நேரடி வானிலை சரிபார்",
     checkingWeather: "வானிலை சரிபார்க்கிறது...",
-    liveRain: "நேரடி மழை",
-    floodProne: "வெள்ளம் அதிகம் உள்ள பகுதிகள்",
-    lowestGround: "மிகக் குறைந்த தரை",
-    drainStatus: "வடிகால் நிலை",
+    liveRain: "\u0BAE\u0BB4\u0BC8",
+    floodProne: "\u0B85\u0BAA\u0BBE\u0BAF\u0BAE\u0BCD",
+    lowestGround: "\u0BA4\u0BBE\u0BB4\u0BCD\u0BA8\u0BCD\u0BA4 \u0BA4\u0BB0\u0BC8",
+    drainStatus: "\u0BB5\u0B9F\u0BBF\u0B95\u0BBE\u0BB2\u0BCD",
+    navMap: "வரைபடம்",
+    navRoute: "வழி",
+    navFood: "உணவு",
+    navReport: "புகார்",
+    navMore: "மேலும்",
+    toolFood: "நிவாரணம் & உணவு",
+    toolMore: "அமைப்புகள்",
   },
 };
 const ISSUE_TYPES = [
@@ -193,7 +219,7 @@ const ISSUE_TYPES = [
   "Damaged Grating",
 ];
 const WORK_CREWS = [
-  "Avadi Rapid Drain Crew #1",
+  "Rapid Drain Crew #1",
   "Desilting Unit #3",
   "Pump Truck Squad B",
 ];
@@ -335,7 +361,7 @@ function DrainReportMarkers({ reports }) {
             <div className="report-popup-heading"><strong>{report.ticket_code}</strong><span className={`report-status-tag report-status-${report.status.toLowerCase()}`}>{report.status.replaceAll("_", " ")}</span></div>
             <strong className="report-popup-location">{report.location_name}</strong>
             <span className="report-popup-issue">{report.ai_detected_label}</span>
-            <span className="report-popup-confidence">AI verified · {Number(report.ai_confidence).toFixed(1)}% confidence</span>
+            <span className="report-popup-confidence">Photo check (demo) \u00B7 {Number(report.ai_confidence).toFixed(1)}%</span>
             {report.assigned_crew && <span className="report-popup-crew">Crew: {report.assigned_crew}</span>}
           </div>
         </Popup>
@@ -836,7 +862,7 @@ function RiskZones({ zones, onZoneClick }) {
                   <span>{zone.risk_level} RISK</span><strong>{zone.flood_risk_score}%</strong>
                 </div>
                 <div className="zone-popup-grid">
-                  <span>Elevation<strong>{zone.elevation_m} m</strong></span>
+                  <span>Elevation<strong>{zone.elevation_m == null ? "\u2014" : `${zone.elevation_m} m`}</strong></span>
                   <span>Water depth<strong>{zone.estimated_water_depth_cm} cm</strong></span>
                   <span>Green cover<strong>{Math.round(zone.green_cover_ratio * 100)}%</strong></span>
                   <span>Heat island<strong>{zone.heat_island_score}/100</strong></span>
@@ -886,11 +912,11 @@ function RainfallControl({ rainfall, onChange }) {
 
 function App() {
   const [backendStatus, setBackendStatus] = useState("checking");
+  const [showSplash, setShowSplash] = useState(true);
   const [statusPopoverOpen, setStatusPopoverOpen] = useState(false);
   const [statusStripVisible, setStatusStripVisible] = useState(true);
   const [mapStyle, setMapStyle] = useState("street");
   const [theme, setTheme] = useState("light");
-  const [recenterRequest, setRecenterRequest] = useState(0);
   const [flyRequest, setFlyRequest] = useState(0);
   const [rainfall, setRainfall] = useState(0);
   const [activeTool, setActiveTool] = useState("flood");
@@ -966,6 +992,11 @@ function App() {
     }
   }, [demoMode, liveRainfallMm, heavyRainTest, demoStep]);
   const [mapHintVisible, setMapHintVisible] = useState(() => readLocalValue("geodrain-map-hint-dismissed", false) !== true);
+
+  useEffect(() => {
+    const splashTimer = window.setTimeout(() => setShowSplash(false), 900);
+    return () => window.clearTimeout(splashTimer);
+  }, []);
 
   useEffect(() => {
     if (backendStatus === "connected") {
@@ -1282,7 +1313,7 @@ function App() {
     setMobileDrawerOpen(false);
   }
 
-  function handleZoneSelect(zone) {
+  function handleZoneSelect(zone, skipFly = false) {
     const location = {
       name: zone.name,
       district: selectedLocation.district || "Tamil Nadu",
@@ -1703,7 +1734,11 @@ function App() {
   const activeMapZones = activeTool === "planner" ? plannerData?.zones || [] : zones;
   const plannerBaseline = plannerData?.baseline_summary;
   const plannerSimulated = plannerData?.simulated_summary;
-  const minElevation = zones.length ? Math.min(...zones.map((zone) => Number(zone.elevation_m)).filter(Number.isFinite)) : null;
+  const validElevations = zones
+    .filter((zone) => zone.elevation_m != null && zone.elevation_source !== "estimated fallback" && zone.elevation_source !== "unavailable")
+    .map((zone) => Number(zone.elevation_m))
+    .filter(Number.isFinite);
+  const minElevation = validElevations.length ? Math.min(...validElevations) : null;
   const drainageLoad = zones.length ? Math.min(100, Math.round(15 + rainfall * 0.42)) : null;
   const rideCaution = (summary?.high_risk_count || 0) > 0 || rainfall >= 80;
   const civicRank = civicPoints >= 250 ? "Guardian" : civicPoints >= 75 ? "Watcher" : "Spotter";
@@ -1735,9 +1770,16 @@ function App() {
 
   return (
     <div className={`app-shell antialiased theme-${theme} ${statusStripVisible ? "backend-strip-visible" : ""}`}>
+      {showSplash && (
+        <div className="geodrain-splash" aria-hidden="true">
+          <img src="/icon-192.png" alt="" className="splash-logo" />
+          <strong>GeoDrain <span>AI</span></strong>
+          <small>Tamil Nadu Flood &amp; Road Resilience</small>
+        </div>
+      )}
       <header className="topbar">
         <a className="brand" href="#home" aria-label="GeoDrain AI home">
-          <span className="brand-mark" aria-hidden="true"><Activity size={21} strokeWidth={2.2} /></span>
+          <span className="brand-mark brand-mark-image" aria-hidden="true"><img src="/icon-192.png" alt="" /></span>
           <span className="brand-copy">
             <span className="brand-title">GeoDrain <span>AI</span></span>
             <span className="brand-subtitle">— Tamil Nadu Flood &amp; Road Resilience</span>
@@ -1754,6 +1796,7 @@ function App() {
             onBlur={() => setStatusPopoverOpen(false)}
           >
             <span className="status-dot" aria-hidden="true" />
+            <span className="status-pill-text">{backendStatus === "connected" ? "Live" : backendStatus === "offline" ? "Offline" : "Waking…"}</span>
           </button>
           {statusPopoverOpen && (
             <span className="backend-status-popover" role="tooltip">{backendStatusText}</span>
@@ -1763,7 +1806,7 @@ function App() {
           <button className="theme-toggle desktop-theme-toggle" type="button" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}<span>{theme === "dark" ? "Light" : "Dark"}</span></button>
           <button className={`pitch-demo-button ${demoMode ? "demo-mode-active" : ""}`} type="button" aria-pressed={demoMode} onClick={() => { if (demoMode) { setDemoMode(false); setDemoStep(0); setHeavyRainTest(false); } else { setDemoMode(true); } }}><Compass size={15} />{demoMode ? "Exit Demo" : "Demo"}</button>
           <button className="download-report-button" type="button" onClick={downloadActionReport}><Download size={15} /><span>Download Action Report</span></button>
-          <div className="civic-score-badge" title={`${civicPoints} local Civic Helper points`}><span>🌱</span><strong>{civicRank}</strong><small>{civicPoints}</small></div>
+          <div className="civic-score-badge"$1><Shield size={13} aria-hidden="true" /><strong>{civicRank}</strong><small>{civicPoints}</small></div>
         </div>
       </header>
       {demoMode && (
@@ -1784,35 +1827,48 @@ function App() {
 
       <nav className="location-toolbar" aria-label="Tamil Nadu locations">
         <div className="location-search-row">
-          <LocationSearch
-            id="city-search"
-            value={selectedLocation}
-            onSelect={selectLocation}
-            placeholder={uiText.search}
-            label="Search any Tamil Nadu village, town or road"
-          />
-          <button className={`my-gps-button ${gpsStatus === "loading" ? "gps-loading" : ""}`} type="button" onClick={() => useMyGps()} disabled={gpsStatus === "loading"}>
-            {gpsStatus === "loading" ? <LoaderCircle size={15} className="loading-icon" /> : <LocateFixed size={15} />}
-            <span>{gpsStatus === "loading" ? (language === "ta" ? "கண்டறிகிறது..." : "Locating...") : uiText.gps}</span>
+          <div className="unified-search-pill">
+            <LocationSearch
+              id="city-search"
+              value={selectedLocation}
+              onSelect={selectLocation}
+              placeholder={uiText.search}
+              label="Search any Tamil Nadu village, town or road"
+            />
+            <button
+              className={`inside-gps-button ${gpsStatus === "loading" ? "gps-loading" : ""}`}
+              type="button"
+              aria-label={uiText.gps}
+              title={uiText.gps}
+              onClick={() => useMyGps()}
+              disabled={gpsStatus === "loading"}
+            >
+              {gpsStatus === "loading" ? <LoaderCircle size={17} className="loading-icon" /> : <LocateFixed size={17} />}
+            </button>
+          </div>
+          <button
+            className="language-toggle desktop-lang-toggle"
+            type="button"
+            aria-label="Switch interface language"
+            onClick={() => setLanguage((current) => current === "en" ? "ta" : "en")}
+          >
+            <Globe size={13} aria-hidden="true" />
+            <span>{language === "en" ? "EN / தமிழ்" : "தமிழ் / EN"}</span>
           </button>
-          <button className="language-toggle" type="button" aria-label="Switch interface language" onClick={() => setLanguage((current) => current === "en" ? "ta" : "en")}>{language === "en" ? "EN / தமிழ்" : "தமிழ் / EN"}</button>
           {gpsMessage && <span className={`gps-message gps-${gpsStatus}`} role="status">{gpsMessage}</span>}
         </div>
-        <div className="commute-shortcuts" aria-label="Daily commute shortcuts">
+        <div className="commute-shortcuts" aria-label="Saved places and road status">
           <div className="saved-place-chip">
-            <button type="button" title={savedPlaces.home ? `Go to ${savedPlaces.home.name}` : "Choose a Home location"} onClick={() => usePreferredPlace("home")}>🏠 {savedPlaces.home?.name || commuteText.home}</button>
+            <button type="button" title={savedPlaces.home ? `Go to ${savedPlaces.home.name}` : "Choose a Home location"} onClick={() => usePreferredPlace("home")}><House size={14} aria-hidden="true" /><span>{savedPlaces.home?.name || commuteText.home}</span></button>
             <button className="saved-place-set" type="button" aria-label="Set Home" title="Choose or update Home" onClick={() => savePreferredPlace("home")}><MapPin size={12} /></button>
           </div>
           <div className="saved-place-chip">
-            <button type="button" title={savedPlaces.work ? `Go to ${savedPlaces.work.name}` : "Choose a College or Work location"} onClick={() => usePreferredPlace("work")}>🎓 {savedPlaces.work?.name || commuteText.work}</button>
+            <button type="button" title={savedPlaces.work ? `Go to ${savedPlaces.work.name}` : "Choose a College or Work location"} onClick={() => usePreferredPlace("work")}><GraduationCap size={14} aria-hidden="true" /><span>{savedPlaces.work?.name || commuteText.work}</span></button>
             <button className="saved-place-set" type="button" aria-label="Set College or Work" title="Choose or update College / Work" onClick={() => savePreferredPlace("work")}><MapPin size={12} /></button>
           </div>
-          <button type="button" onClick={() => runDailyShortcut("flood")}>🌧️ {commuteText.flood}</button>
-          <button type="button" onClick={() => runDailyShortcut("safe-route")}>🧭 {commuteText.route}</button>
-          <button type="button" onClick={() => runDailyShortcut("report")}>📸 {commuteText.report}</button>
-          <button type="button" onClick={() => runDailyShortcut("fix")}>🛠️ {commuteText.fix}</button>
           <span className={`ride-status-pill ${rideCaution ? "ride-caution" : "ride-smooth"}`} role="status">
-            {rideCaution ? "🔴" : "🟢"} {rideCaution ? uiText.risk : uiText.dry}
+            {rideCaution ? <CircleAlert size={13} aria-hidden="true" /> : <ShieldCheck size={13} aria-hidden="true" />}
+            <span>{rideCaution ? uiText.risk : uiText.dry}</span>
           </span>
         </div>
         {editingCommutePlace && (
@@ -1837,53 +1893,98 @@ function App() {
       </nav>
 
       <main className={`workspace ${panelOpen ? "" : "workspace-panel-collapsed"}`} id="home">
+        <nav className="gd-bottom-nav" aria-label="Main navigation">
+          {[
+            { id: "flood", label: uiText.navMap, icon: MapIcon },
+            { id: "route", label: uiText.navRoute, icon: Route },
+            { id: "food", label: uiText.navFood, icon: Utensils },
+            { id: "report", label: uiText.navReport, icon: Camera },
+            { id: "more", label: uiText.navMore, icon: Menu },
+          ].map((item) => {
+            const NavIcon = item.icon;
+            const isActive = activeTool === item.id || (item.id === "more" && activeTool === "planner");
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`gd-nav-item ${isActive ? "gd-nav-active" : ""}`}
+                aria-current={isActive ? "page" : undefined}
+                onClick={() => {
+                  setActiveTool(item.id);
+                  if (item.id === "flood") {
+                    setMobileDrawerOpen(false);
+                    if (window.innerWidth >= 768) setPanelOpen(true);
+                  } else {
+                    setPanelOpen(true);
+                    setMobileDrawerOpen(true);
+                  }
+                }}
+              >
+                <NavIcon size={20} strokeWidth={isActive ? 2.4 : 1.9} aria-hidden="true" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
         <aside className={`sidebar ${panelOpen ? "desktop-panel-open" : "desktop-panel-closed"} ${mobileDrawerOpen ? "mobile-drawer-open" : "mobile-drawer-collapsed"}`} aria-label="Active tool panel">
           <div className="mobile-drawer-head">
             <span><strong>{selectedLocation.name}</strong><small>{prediction ? `${summary?.high_risk_count || 0} high-risk zones · ${rainfall} mm` : "City resilience controls"}</small></span>
             <button type="button" aria-label={mobileDrawerOpen ? "Collapse control drawer" : "Expand control drawer"} onClick={() => setMobileDrawerOpen((open) => !open)}>{mobileDrawerOpen ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</button>
           </div>
           <div className="active-panel-header">
-            <span><small>{selectedLocation.district || "Tamil Nadu"} · Tamil Nadu</small><strong>{activeTool === "flood" ? uiText.toolFlood : activeTool === "route" ? uiText.toolRoute : activeTool === "report" ? uiText.toolReport : uiText.toolPlanner}</strong></span>
+            <span><small>{selectedLocation.district || "Tamil Nadu"} · Tamil Nadu</small><strong>{activeTool === "flood" ? uiText.toolFlood : activeTool === "route" ? uiText.toolRoute : activeTool === "food" ? uiText.toolFood : activeTool === "report" ? uiText.toolReport : activeTool === "more" ? uiText.toolMore : uiText.toolPlanner}</strong></span>
             <button className="panel-collapse-button" type="button" aria-label={panelOpen ? "Collapse tool panel" : "Expand tool panel"} title={panelOpen ? "Collapse panel" : "Expand panel"} onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? "«" : "»"}</button>
           </div>
 
           {activeTool === "flood" ? (
             <section className="simulator-panel" id="flood-panel" aria-label="Flood risk simulator">
-              <div className="simulator-section-heading">
-                <span className="simulator-heading-icon"><CloudSun size={16} /></span>
-                <div><h2>Live weather</h2><p>{selectedLocation.name} · current conditions</p></div>
-              </div>
-              <button className="weather-fetch-button" type="button" onClick={fetchWeather} disabled={weatherStatus === "loading"}>
-                {weatherStatus === "loading" ? <LoaderCircle size={15} className="loading-icon" /> : <CloudSun size={15} />}
-                {weatherStatus === "loading" ? uiText.checkingWeather : uiText.checkWeather}
-              </button>
-              <div className="weather-metrics" aria-live="polite">
-                <div className="weather-metric"><Thermometer size={14} /><span>Temperature</span><strong>{formatWeatherValue(weather?.temperature_c, "°C", 1)}</strong></div>
-                <div className="weather-metric"><CloudRain size={14} /><span>Rainfall</span><strong>{formatWeatherValue(weather?.rain_mm, " mm", 1)}</strong></div>
-                <div className="weather-metric"><CloudRain size={14} /><span>Precip.</span><strong>{formatWeatherValue(weather?.precipitation_mm, " mm", 1)}</strong></div>
-                <div className="weather-metric"><Droplets size={14} /><span>Humidity</span><strong>{formatWeatherValue(weather?.humidity_percent, "%")}</strong></div>
-              </div>
-              <p className={`weather-note weather-${weatherStatus}`} role="status">
-                {weatherStatus === "live" ? "Live data from Open-Meteo" : weatherStatus === "offline" ? "Live weather is currently unavailable" : "Loading location weather"}
-              </p>
-              <div className="simulator-divider" />
-              {demoMode ? (
-                <RainfallControl rainfall={rainfall} onChange={setRainfall} />
-              ) : (
-                <div className="live-rain-lock" role="status">
-                  <div>
-                    <strong>Live Rainfall Mode</strong>
-                    <small>{weatherStatus === "live" ? "Using real Open-Meteo rainfall" : weatherStatus === "offline" ? "Weather offline (0 mm baseline)" : "Checking live weather..."}</small>
+              <div className="weather-card-single" aria-live="polite">
+                <div className="weather-card-head">
+                  <span className="simulator-heading-icon"><CloudSun size={16} /></span>
+                  <div className="weather-card-title">
+                    <h2>Live weather</h2>
+                    <p>{selectedLocation.name}</p>
                   </div>
-                  <span className="live-rain-value">{weatherStatus === "live" ? `${liveRainfallMm} mm` : "--"}</span>
+                  <button
+                    className="weather-refresh-btn"
+                    type="button"
+                    aria-label={uiText.checkWeather}
+                    title={uiText.checkWeather}
+                    onClick={fetchWeather}
+                    disabled={weatherStatus === "loading"}
+                  >
+                    {weatherStatus === "loading" ? <LoaderCircle size={15} className="loading-icon" /> : <RefreshCw size={15} />}
+                  </button>
+                </div>
+                <div className="weather-summary-strip">
+                  <div className="weather-strip-item">
+                    <span><Thermometer size={12} aria-hidden="true" />Temp</span>
+                    <strong>{formatWeatherValue(weather?.temperature_c, "°C", 1)}</strong>
+                  </div>
+                  <div className="weather-strip-item">
+                    <span><CloudRain size={12} aria-hidden="true" />Rain</span>
+                    <strong>{formatWeatherValue(weather?.rain_mm, " mm", 1)}</strong>
+                  </div>
+                  <div className="weather-strip-item">
+                    <span><Droplets size={12} aria-hidden="true" />Humidity</span>
+                    <strong>{formatWeatherValue(weather?.humidity_percent, "%")}</strong>
+                  </div>
+                </div>
+                <p className={`weather-note weather-${weatherStatus}`} role="status">
+                  {weatherStatus === "live" ? "Live • Open-Meteo" : weatherStatus === "offline" ? "Live weather temporarily unavailable" : "Loading live weather…"}
+                </p>
+              </div>
+              {demoMode && (
+                <div className="demo-slider-card">
+                  <RainfallControl rainfall={rainfall} onChange={setRainfall} />
                 </div>
               )}
               <div className="risk-summary-card" aria-live="polite">
                 <div className="risk-summary-title"><span>Zone risk summary</span>{predictionStatus === "loading" && <LoaderCircle size={13} className="loading-icon" />}{predictionStatus === "offline" && <span className="risk-error">Unavailable</span>}</div>
                 <div className="risk-counts">
-                  <div className="risk-count risk-high"><strong>{summary?.high_risk_count ?? "—"}</strong><span>High</span></div>
-                  <div className="risk-count risk-medium"><strong>{summary?.medium_risk_count ?? "—"}</strong><span>Medium</span></div>
-                  <div className="risk-count risk-low"><strong>{summary?.low_risk_count ?? "—"}</strong><span>Safe</span></div>
+                  <div className={`risk-count risk-high ${predictionStatus === "loading" ? "shimmer-block" : ""}`}><strong>{predictionStatus === "loading" ? " " : (summary?.high_risk_count ?? "—")}</strong><span>High</span></div>
+                  <div className={`risk-count risk-medium ${predictionStatus === "loading" ? "shimmer-block" : ""}`}><strong>{predictionStatus === "loading" ? " " : (summary?.medium_risk_count ?? "—")}</strong><span>Medium</span></div>
+                  <div className={`risk-count risk-low ${predictionStatus === "loading" ? "shimmer-block" : ""}`}><strong>{predictionStatus === "loading" ? " " : (summary?.low_risk_count ?? "—")}</strong><span>Safe</span></div>
                 </div>
                 <div className="average-risk"><span>Average flood risk</span><strong>{summary ? `${summary.avg_risk_score}%` : "—"}</strong></div>
                 {safeGround && highRiskDetected && <div className="safe-ground-note"><ShieldCheck size={14} /><span>Nearest high ground<br /><strong>{safeGround.name} · {safeGround.elevation_m} m</strong></span></div>}
@@ -1986,9 +2087,9 @@ function App() {
                   </button>
                   {reportResult && (
                     <div className="ai-verification-card" role="status" aria-live="polite">
-                      <div className="ai-verification-heading"><span><CircleCheck size={16} />AI Verification Result</span><strong>VERIFIED</strong></div>
+                      <div className="ai-verification-heading"><span><CircleCheck size={16} />Photo Format Check (Demo)</span><strong>CHECKED</strong></div>
                       <div className="ai-verification-detail"><span>Detected issue</span><strong>{reportResult.ai_detected_label}</strong></div>
-                      <div className="ai-result-footer"><span>Confidence <strong>{Number(reportResult.ai_confidence).toFixed(1)}%</strong></span><span>Ticket <strong>{reportResult.ticket_code}</strong></span></div>
+                      <div className="ai-result-footer"><span>Demo score <strong>{Number(reportResult.ai_confidence).toFixed(1)}%</strong></span><span>Ticket <strong>{reportResult.ticket_code}</strong></span></div>
                     </div>
                   )}
                 </form>
@@ -2011,7 +2112,7 @@ function App() {
                             {preview ? <img src={preview} alt="" /> : <span className="worker-ticket-image"><FileImage size={16} /></span>}
                             <span><strong>{report.location_name}</strong><small>{report.issue_type}</small></span>
                           </div>
-                          <div className="worker-ticket-meta"><span>AI confidence</span><strong>{Number(report.ai_confidence).toFixed(1)}%</strong><span className={`severity-tag severity-${report.severity.toLowerCase()}`}>{report.severity}</span></div>
+                          <div className="worker-ticket-meta"><span>Check score (demo)</span><strong>{Number(report.ai_confidence).toFixed(1)}%</strong><span className={`severity-tag severity-${report.severity.toLowerCase()}`}>{report.severity}</span></div>
                           <label className="crew-select-label" htmlFor={`crew-${report.id}`}>Assigned crew</label>
                           <select id={`crew-${report.id}`} className="report-select crew-select" value={crewSelections[report.id] ?? report.assigned_crew ?? ""} disabled={report.status === "CLEARED" || reportBusyId === report.id} onChange={(event) => handleCrewSelection(report, event.target.value)}>
                             <option value="">Select crew</option>
@@ -2028,8 +2129,61 @@ function App() {
                 </section>
               )}
             </section>
+          ) : activeTool === "food" ? (
+            <section className="gd-feature-placeholder" id="food-panel" aria-label="Safe centers and emergency food">
+              <div className="gd-placeholder-icon"><Utensils size={22} /></div>
+              <h2>Safe Centers &amp; Emergency Food</h2>
+              <p>Free OpenStreetMap (Overpass API) + verified Neon DB relief shelters, Amma Unavagam, shops, direct Call buttons, and live availability updates are coming in <strong>Step 3</strong>.</p>
+              <small>No fake sample pins or unauthorized commercial scraping are shown.</small>
+              <div className="gd-placeholder-actions">
+                <button type="button" onClick={() => { setActiveTool("route"); setPanelOpen(true); setMobileDrawerOpen(true); }}><Route size={15} />Open Safe Route</button>
+                <button type="button" className="gd-btn-secondary" onClick={() => { setActiveTool("flood"); setMobileDrawerOpen(false); }}><MapIcon size={15} />Back to Map</button>
+              </div>
+            </section>
+          ) : activeTool === "more" ? (
+            <section className="gd-more-panel" id="more-panel" aria-label="Settings and extra tools">
+              <div className="gd-more-list">
+                <button type="button" className="gd-more-item" onClick={() => setLanguage((current) => current === "en" ? "ta" : "en")}>
+                  <span className="gd-more-icon"><Globe size={18} /></span>
+                  <span className="gd-more-copy"><strong>Language</strong><small>{language === "en" ? "English (தமிழ்-க்கு மாற்ற)" : "தமிழ் (Switch to English)"}</small></span>
+                  <span className="gd-more-pill">{language === "en" ? "EN" : "தமிழ்"}</span>
+                </button>
+                <button type="button" className="gd-more-item" onClick={() => { if (demoMode) { setDemoMode(false); setDemoStep(0); setHeavyRainTest(false); } else { setDemoMode(true); setActiveTool("flood"); } }}>
+                  <span className="gd-more-icon"><Compass size={18} /></span>
+                  <span className="gd-more-copy"><strong>Demo Mode</strong><small>{demoMode ? "Simulation active (rain slider & sample photo)" : "Enable simulation controls for presentation"}</small></span>
+                  <span className={`gd-more-pill ${demoMode ? "gd-pill-warn" : ""}`}>{demoMode ? "ON" : "OFF"}</span>
+                </button>
+                <button type="button" className="gd-more-item" onClick={() => { setActiveTool("planner"); setPanelOpen(true); setMobileDrawerOpen(true); }}>
+                  <span className="gd-more-icon"><Building2 size={18} /></span>
+                  <span className="gd-more-copy"><strong>City Planner Mode</strong><small>Test drain upgrades, permeable paving &amp; tree canopy</small></span>
+                  <ArrowUpRight size={16} className="gd-more-arrow" />
+                </button>
+                <button type="button" className="gd-more-item" onClick={openWelcomeTour}>
+                  <span className="gd-more-icon"><CircleHelp size={18} /></span>
+                  <span className="gd-more-copy"><strong>Quick Tour</strong><small>3-step overview of GeoDrain AI</small></span>
+                  <ArrowUpRight size={16} className="gd-more-arrow" />
+                </button>
+                <button type="button" className="gd-more-item" onClick={downloadActionReport}>
+                  <span className="gd-more-icon"><Download size={18} /></span>
+                  <span className="gd-more-copy"><strong>Download Action Report</strong><small>Save printable HTML summary for this area</small></span>
+                  <ArrowUpRight size={16} className="gd-more-arrow" />
+                </button>
+                <button type="button" className="gd-more-item" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}>
+                  <span className="gd-more-icon">{theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}</span>
+                  <span className="gd-more-copy"><strong>Map Card Theme</strong><small>Currently {theme === "dark" ? "Dark" : "High-contrast Light"}</small></span>
+                  <span className="gd-more-pill">{theme === "dark" ? "Dark" : "Light"}</span>
+                </button>
+                <div className="gd-more-item gd-more-disabled" aria-disabled="true">
+                  <span className="gd-more-icon"><Lock size={18} /></span>
+                  <span className="gd-more-copy"><strong>Manager &amp; Field Worker Login</strong><small>Ward tickets &amp; verification — coming in Step 4</small></span>
+                  <span className="gd-more-pill">Soon</span>
+                </div>
+              </div>
+              <p className="gd-more-note">Public users can check maps, routes, and submit reports without signing in.</p>
+            </section>
           ) : (
             <section className="planner-panel" id="planner-panel" aria-label="City planner what-if simulator">
+              <button type="button" className="gd-back-link" onClick={() => setActiveTool("more")}><ArrowLeft size={14} />Back to More</button>
               <div className="report-panel-heading">
                 <span className="simulator-heading-icon"><Building2 size={16} /></span>
                 <div><h2>City Planner · What-if</h2><p>Model local resilience improvements</p></div>
@@ -2079,7 +2233,7 @@ function App() {
           )}
 
           <div className="sidebar-spacer" />
-          <button className="recenter-button" type="button" onClick={() => setRecenterRequest((request) => request + 1)}>
+          <button className="recenter-button" type="button" onClick={() => setFlyRequest((count) => count + 1)}>
             <Compass size={17} /><span>Recenter to {selectedLocation.name}</span><ArrowUpRight className="button-arrow" size={15} />
           </button>
           <div className="sidebar-footnote"><CircleHelp size={14} /><span>Risk and elevation values are estimates.</span></div>
@@ -2146,7 +2300,7 @@ function App() {
             <span className="map-live-dot" />
             {pickMode ? `Click the map to set ${pickMode === "start" ? "start" : pickMode === "destination" ? "destination" : "report location"}` : activeTool === "route" ? "Flood-aware route comparison" : activeTool === "report" ? `${reports.length} drain tickets · hazard pins on map` : activeTool === "planner" ? `${rainfall} mm · baseline vs. intervention map` : prediction ? `${rainfall} mm · ${zones.length} ${prediction.location_name || "local"} zones` : "Loading flood scan"}
           </div>
-          {activeTool === "flood" || activeTool === "planner" ? (
+          {activeTool === "flood" || activeTool === "planner" || activeTool === "food" || activeTool === "more" ? (
             <div className="risk-legend" aria-label="Flood risk legend"><strong>Flood risk</strong><span><i className="legend-high" />High</span><span><i className="legend-medium" />Medium</span><span><i className="legend-low" />Low</span></div>
           ) : activeTool === "route" ? (
             <div className="route-map-legend"><span><i className="normal-route-key" />Normal route</span><span><i className="safe-route-key" />GeoDrain safe route</span></div>
@@ -2156,7 +2310,8 @@ function App() {
           <div className="map-commute-controls">
             {demoMode ? (
                 <button className={`rain-mode-toggle ${heavyRainTest ? "rain-mode-heavy" : ""}`} type="button" aria-pressed={heavyRainTest} onClick={toggleRainTest}>
-              {heavyRainTest ? "🌧️ Heavy Rain Test (150mm)" : weatherStatus === "live" ? "☀️ Live Weather" : weatherStatus === "offline" ? "⛅ Weather Offline" : "⏳ Live Weather"}
+              {heavyRainTest ? <CloudRain size={14} aria-hidden="true" /> : weatherStatus === "live" ? <Sun size={14} aria-hidden="true" /> : weatherStatus === "offline" ? <CloudSun size={14} aria-hidden="true" /> : <LoaderCircle size={14} className="loading-icon" aria-hidden="true" />}
+              <span>{heavyRainTest ? "Heavy Rain Test (150mm)" : weatherStatus === "live" ? "Live Weather" : weatherStatus === "offline" ? "Weather Offline" : "Live Weather"}</span>
             </button>
               ) : (
                 <span className="rain-mode-toggle rain-mode-live-only" role="status">
@@ -2165,7 +2320,7 @@ function App() {
               )}
             {mapHintVisible && (
               <div className="map-first-use-hint">
-                <span>👆 Tap any road on the map to check water depth or get safe directions</span>
+                <span>Tap any road on the map to check water depth or get safe directions</span>
                 <button type="button" aria-label="Dismiss map hint" onClick={() => { setMapHintVisible(false); window.localStorage.setItem("geodrain-map-hint-dismissed", "true"); }}><X size={14} /></button>
               </div>
             )}
@@ -2178,22 +2333,22 @@ function App() {
               </div>
               {placeCard.nearest_road_name && placeCard.nearest_road_name !== placeCard.name && <small className="place-nearest-road">Nearest scanned road: {placeCard.nearest_road_name}</small>}
               <div className="commuter-place-metrics">
-                <div><span>NASA elevation</span><strong>{placeCard.elevation_m == null ? "Scanning…" : `${Number(placeCard.elevation_m).toFixed(1)} m`}</strong></div>
+                <div><span>Elevation (Open-Meteo)</span><strong>{placeCard.elevation_m == null ? (placeCard.needsScan ? "Scanning\u2026" : "\u2014") : `${Number(placeCard.elevation_m).toFixed(1)} m`}</strong></div>
                 <div><span>Estimated water</span><strong>{placeDepth == null ? "—" : `${Number(placeDepth).toFixed(1)} cm`}</strong></div>
               </div>
               <div className={`place-safety-verdict ${placeDepth == null ? "place-verdict-loading" : placeDepth >= 15 ? "place-verdict-danger" : placeDepth > 0 ? "place-verdict-caution" : "place-verdict-safe"}`}>
-                <span>{placeDepth == null ? "⏳" : placeDepth >= 15 ? "🔴" : placeDepth > 0 ? "🟠" : "🟢"}</span>
+                <span>{placeDepth == null ? <LoaderCircle size={14} className="loading-icon" /> : placeDepth >= 15 ? <CircleAlert size={14} /> : placeDepth > 0 ? <CircleAlert size={14} /> : <ShieldCheck size={14} />}</span>
                 <strong>{placeVerdict}</strong>
                 {placeCard.flood_risk_score != null && <small>{placeCard.flood_risk_score}% flood risk</small>}
               </div>
               <div className="place-primary-actions">
-                <button type="button" onClick={startSafeRouteToPlace}>🧭 Safe Route Here</button>
-                <button type="button" onClick={reportWaterAtPlace}>📸 Report Water</button>
+                <button type="button" onClick={startSafeRouteToPlace}><Compass size={14} aria-hidden="true" />Safe Route Here</button>
+                <button type="button" onClick={reportWaterAtPlace}><Camera size={14} aria-hidden="true" />Report Water</button>
               </div>
               <div className="community-pulse-row">
                 <span>Community pulse</span>
-                <button type="button" onClick={() => registerCommunityPulse("clear")}>👍 Road Clear <b>{placePulse?.clear || 0}</b></button>
-                <button type="button" onClick={() => registerCommunityPulse("water")}>🌊 Waterlogged <b>{placePulse?.water || 0}</b></button>
+                <button type="button" onClick={() => registerCommunityPulse("clear")}><ThumbsUp size={13} aria-hidden="true" />Road Clear <b>{placePulse?.clear || 0}</b></button>
+                <button type="button" onClick={() => registerCommunityPulse("water")}><Waves size={13} aria-hidden="true" />Waterlogged <b>{placePulse?.water || 0}</b></button>
               </div>
               <button className="place-share-button" type="button" onClick={() => shareAlert(placeCard, routeData)}><Share2 size={14} />Share Alert</button>
             </article>

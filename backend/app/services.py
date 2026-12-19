@@ -1,5 +1,6 @@
 import json
 import math
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -25,7 +26,7 @@ def fetch_json(url, timeout=5, data=None, headers=None):
     request = urllib.request.Request(
         url,
         data=data,
-        headers={"User-Agent": "GeoDrain-AI/1.0", **(headers or {})},
+        headers={"User-Agent": "GeoDrain-AI/1.0 (+https://geodrain-ai.vercel.app)", **(headers or {})},
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
@@ -33,6 +34,39 @@ def fetch_json(url, timeout=5, data=None, headers=None):
 
 _WEATHER_CACHE = {}
 _WEATHER_CACHE_TTL = 300
+_NOMINATIM_LOCK = threading.Lock()
+_NOMINATIM_LAST_TS = 0.0
+_NOMINATIM_MIN_INTERVAL = 1.05
+_SEARCH_CACHE = {}
+_SEARCH_CACHE_TTL = 600
+_REVERSE_CACHE = {}
+_REVERSE_CACHE_TTL = 1800
+_OVERPASS_CACHE = {}
+_OVERPASS_CACHE_TTL = 1800
+_ELEVATION_CACHE = {}
+_ELEVATION_CACHE_TTL = 21600
+
+
+def _cache_get(cache, key, ttl):
+    entry = cache.get(key)
+    if entry and (time.monotonic() - entry[0]) < ttl:
+        return entry[1], True
+    return None, False
+
+
+def _cache_set(cache, key, value, max_size=200):
+    if len(cache) >= max_size:
+        cache.clear()
+    cache[key] = (time.monotonic(), value)
+
+
+def _nominatim_gate():
+    global _NOMINATIM_LAST_TS
+    with _NOMINATIM_LOCK:
+        wait = _NOMINATIM_MIN_INTERVAL - (time.monotonic() - _NOMINATIM_LAST_TS)
+        if wait > 0:
+            time.sleep(wait)
+        _NOMINATIM_LAST_TS = time.monotonic()
 
 
 def get_live_weather(lat, lng):
@@ -209,11 +243,17 @@ def search_locations(query):
                 {"q": q_text, "format": "jsonv2", "addressdetails": 1, "limit": 8}
             )
             try:
-                payload = fetch_json(
-                    f"{NOMINATIM_SEARCH}?{params}",
-                    timeout=6,
-                    headers={"Accept-Language": "en"},
-                )
+                search_cache_key = q_text.casefold()
+                payload, hit = _cache_get(_SEARCH_CACHE, search_cache_key, _SEARCH_CACHE_TTL)
+                if not hit:
+                    _nominatim_gate()
+                    payload = fetch_json(
+                        f"{NOMINATIM_SEARCH}?{params}",
+                        timeout=6,
+                        headers={"Accept-Language": "en"},
+                    )
+                    if isinstance(payload, list):
+                        _cache_set(_SEARCH_CACHE, search_cache_key, payload, max_size=200)
                 for result in payload:
                     address = result.get("address", {})
                     state = str(address.get("state", "")).strip()
@@ -253,10 +293,15 @@ def search_locations(query):
 
 
 def reverse_location(lat, lng):
+    rev_key = (round(float(lat), 4), round(float(lng), 4))
+    cached_rev, hit = _cache_get(_REVERSE_CACHE, rev_key, _REVERSE_CACHE_TTL)
+    if hit:
+        return dict(cached_rev)
     params = urllib.parse.urlencode(
         {"lat": f"{lat:.6f}", "lon": f"{lng:.6f}", "format": "jsonv2", "addressdetails": 1}
     )
     try:
+        _nominatim_gate()
         payload = fetch_json(
             f"{NOMINATIM_REVERSE}?{params}",
             timeout=6,
@@ -287,7 +332,9 @@ def reverse_location(lat, lng):
         locality = address.get("village") or address.get("town") or address.get("city")
         if locality and locality.casefold() != str(name).casefold():
             name = f"{name}, {locality}"
-        return {"name": name, "district": district, "lat": lat, "lng": lng, "source": "OpenStreetMap Nominatim"}
+        result = {"name": name, "district": district, "lat": lat, "lng": lng, "source": "OpenStreetMap Nominatim"}
+        _cache_set(_REVERSE_CACHE, rev_key, result, max_size=300)
+        return result
     except (OSError, ValueError, KeyError, TypeError):
         nearest = min(
             TAMIL_NADU_PRESETS,
@@ -305,6 +352,10 @@ def reverse_location(lat, lng):
 def get_elevations(points):
     if not points:
         return []
+    elev_key = tuple((round(float(p[0]), 4), round(float(p[1]), 4)) for p in points)
+    cached_elev, hit = _cache_get(_ELEVATION_CACHE, elev_key, _ELEVATION_CACHE_TTL)
+    if hit:
+        return list(cached_elev)
     query = urllib.parse.urlencode(
         {
             "latitude": ",".join(f"{point[0]:.5f}" for point in points),
@@ -312,12 +363,15 @@ def get_elevations(points):
         }
     )
     try:
-        payload = fetch_json(f"{OPEN_METEO_ELEVATION}?{query}", timeout=5)
+        payload = fetch_json(f"{OPEN_METEO_ELEVATION}?{query}", timeout=8)
         elevations = payload.get("elevation", [])
         if isinstance(elevations, (int, float)):
             elevations = [elevations]
         if len(elevations) == len(points):
-            return [float(value) if value is not None else None for value in elevations]
+            parsed = [float(value) if value is not None else None for value in elevations]
+            if any(value is not None for value in parsed):
+                _cache_set(_ELEVATION_CACHE, elev_key, parsed, max_size=300)
+            return parsed
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return [None] * len(points)
@@ -333,6 +387,10 @@ def haversine_km(point_a, point_b):
 
 
 def _overpass_roads(lat, lng):
+    overpass_key = (round(float(lat), 3), round(float(lng), 3))
+    cached_roads, hit = _cache_get(_OVERPASS_CACHE, overpass_key, _OVERPASS_CACHE_TTL)
+    if hit:
+        return [dict(road) for road in cached_roads]
     query = (
         "[out:json][timeout:5];"
         f'way(around:2000,{lat:.6f},{lng:.6f})["highway"]["name"];'
@@ -353,6 +411,8 @@ def _overpass_roads(lat, lng):
             roads.append({"name": name, "lat": center["lat"], "lng": center["lon"]})
         if len(roads) >= 15:
             break
+    if roads:
+        _cache_set(_OVERPASS_CACHE, overpass_key, roads, max_size=150)
     return roads
 
 
@@ -404,8 +464,6 @@ def _road_zones(lat, lng, location_name):
         roads = _fallback_roads(lat, lng, location_name)
 
     elevations = get_elevations([(road["lat"], road["lng"]) for road in roads])
-    available = [value for value in elevations if value is not None]
-    fallback_base = sum(available) / len(available) if available else 28.0
     zones = []
     for index, (road, elevation) in enumerate(zip(roads, elevations)):
         zones.append(
@@ -413,11 +471,11 @@ def _road_zones(lat, lng, location_name):
                 "name": road["name"],
                 "lat": road["lat"],
                 "lng": road["lng"],
-                "elevation_m": round(elevation if elevation is not None else fallback_base + (index % 5 - 2) * 1.5, 1),
+                "elevation_m": round(elevation, 1) if elevation is not None else None,
                 "slope_percent": round(0.6 + (index % 5) * 0.35, 1),
                 "drain_capacity_mm": round(24 + (index % 6) * 5, 1),
                 "green_cover_ratio": round(0.18 + (index % 7) * 0.055, 2),
-                "elevation_source": "Open-Meteo" if elevation is not None else "estimated fallback",
+                "elevation_source": "Open-Meteo" if elevation is not None else "unavailable",
             }
         )
     return zones, "generated sectors" if used_fallback else "OpenStreetMap roads"
@@ -426,7 +484,8 @@ def _road_zones(lat, lng, location_name):
 def score_zones(rainfall_mm, zones):
     predicted = []
     for zone in zones:
-        elevation_factor = clamp((24 - zone["elevation_m"]) / 14, 0, 1)
+        elev_m = zone.get("elevation_m")
+        elevation_factor = clamp((24 - elev_m) / 14, 0, 1) if elev_m is not None else 0.5
         slope_factor = clamp((2.5 - zone["slope_percent"]) / 2.5, 0, 1)
         drainage_factor = clamp((55 - zone["drain_capacity_mm"]) / 40, 0, 1)
         green_cover = clamp(zone["green_cover_ratio"], 0, 1)
@@ -461,7 +520,8 @@ def score_zones(rainfall_mm, zones):
         "low_risk_count": sum(zone["risk_level"] == "LOW" for zone in predicted),
         "avg_risk_score": round(math.fsum(scores) / len(scores), 1) if scores else 0,
     }
-    safe_ground = max(predicted, key=lambda zone: zone["elevation_m"], default=None)
+    elev_zones = [zone for zone in predicted if zone.get("elevation_m") is not None]
+    safe_ground = max(elev_zones, key=lambda zone: zone["elevation_m"], default=None)
     safe_point = None if safe_ground is None else {
         "lat": safe_ground["lat"],
         "lng": safe_ground["lng"],
