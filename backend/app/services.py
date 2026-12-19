@@ -329,7 +329,8 @@ def reverse_location(lat, lng):
             or address.get("town")
             or address.get("city")
             or payload.get("name")
-            or "Tamil Nadu location"
+            or (payload.get("display_name", "").split(",")[0].strip() if payload.get("display_name") else "")
+            or f"Near {min(TAMIL_NADU_PRESETS, key=lambda place: haversine_km((lat, lng), (place['lat'], place['lng'])))['name']}"
         )
         district = address.get("state_district") or address.get("county") or address.get("city_district") or "Tamil Nadu"
         locality = address.get("village") or address.get("town") or address.get("city")
@@ -423,7 +424,7 @@ def _fallback_roads(lat, lng, location_name):
     import re
 
     raw_name = str(location_name or "").strip()
-    if not raw_name or raw_name.lower().startswith(("finding nearby", "selected ")):
+    if not raw_name or raw_name.lower().startswith(("finding nearby", "selected ", "tamil nadu location", "my live location")):
         base_name = "Local Area"
     else:
         base_name = raw_name.split(",")[0].split("·")[0].strip()
